@@ -220,3 +220,82 @@ pub enum ClientWaypointTarget {
     /// A bearing in radians (`AzimuthWaypoint`).
     Azimuth(f32),
 }
+
+/// Active title, subtitle and action-bar overlay state on the client HUD (`Hud` titles/overlay),
+/// read with `ClientSession::client_titles`.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+#[derive(horizon_mod_api_macros::Wire)]
+pub struct ClientTitles {
+    /// Active title text while `remaining_ticks > 0`.
+    pub title: Option<Text>,
+    /// Active subtitle text while `remaining_ticks > 0`.
+    pub subtitle: Option<Text>,
+    /// Ticks remaining before the current title and subtitle clear.
+    pub remaining_ticks: i32,
+    /// Title fade-in duration in ticks.
+    pub fade_in: i32,
+    /// Title stay duration in ticks.
+    pub stay: i32,
+    /// Title fade-out duration in ticks.
+    pub fade_out: i32,
+    /// Active action-bar overlay text while `overlay_remaining_ticks > 0`.
+    pub overlay: Option<Text>,
+    /// Ticks remaining for the action-bar overlay.
+    pub overlay_remaining_ticks: i32,
+    /// Whether the action-bar overlay uses animated rainbow colour (e.g. jukebox "Now Playing").
+    pub overlay_animated: bool,
+}
+
+impl ClientTitles {
+    /// A titles and action-bar snapshot from its parts.
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        title: Option<Text>,
+        subtitle: Option<Text>,
+        remaining_ticks: i32,
+        fade_in: i32,
+        stay: i32,
+        fade_out: i32,
+        overlay: Option<Text>,
+        overlay_remaining_ticks: i32,
+        overlay_animated: bool,
+    ) -> Self {
+        Self {
+            title,
+            subtitle,
+            remaining_ticks,
+            fade_in,
+            stay,
+            fade_out,
+            overlay,
+            overlay_remaining_ticks,
+            overlay_animated,
+        }
+    }
+}
+
+/// Which kind of server title packet fired `Hooks::client_title_received`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+#[derive(horizon_mod_api_macros::Wire)]
+pub enum ClientTitleKind {
+    /// `ClientboundSetTitleTextPacket`: replaces the title text and starts the display timer.
+    Title,
+    /// `ClientboundSetSubtitleTextPacket`: replaces the subtitle text.
+    Subtitle,
+    /// `ClientboundSetTitlesAnimationPacket`: updates fade-in, stay and fade-out ticks (negative keeps current).
+    Times {
+        /// Fade-in duration in ticks (negative keeps current).
+        fade_in: i32,
+        /// Stay duration in ticks (negative keeps current).
+        stay: i32,
+        /// Fade-out duration in ticks (negative keeps current).
+        fade_out: i32,
+    },
+    /// `ClientboundClearTitlesPacket`: clears title/subtitle, optionally resetting default times.
+    Clear {
+        /// Whether to reset fade-in, stay and fade-out times to vanilla defaults (10, 70, 20).
+        reset_times: bool,
+    },
+}

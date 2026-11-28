@@ -1,0 +1,3 @@
+ids = ["method:ClientSession::client_titles", "hook:client_action_bar_received", "hook:client_title_received", "type:ClientTitles", "type:ClientTitleKind", "type:ClientActionBarReceivedEvent", "type:ClientTitleReceivedEvent"]
+why = "Adds client read access to active HUD titles/action bar plus cancellable/editable client_action_bar_received (covering both SetActionBarText and overlay SystemChat) and client_title_received hooks."
+migrate = "Additive. Reads return None outside a logged-in client world; without listeners incoming packets apply unchanged."

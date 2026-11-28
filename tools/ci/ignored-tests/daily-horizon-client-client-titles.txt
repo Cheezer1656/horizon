@@ -1,0 +1,2 @@
+# The client title and action-bar hook fixture uses prepared 26.3 resources.
+horizon-client game::native_hooks::client_title_received::client_title_received_tests::action_bar_and_title_packets_fire_hooks_and_update_client_titles lib daily resources

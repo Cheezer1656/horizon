@@ -159,6 +159,15 @@ These read the local player as the client sees it. They take no mod-controlled n
   (`None` when the server sent none — the bar then colours the dot from the waypoint's id).
   Entries come in the order the server sent them. It is what this client has been sent and
   changes as the server tracks and untracks waypoints; `None` outside a world.
+- `ClientHost::client_session().client_scoreboard_sidebar()` is the active scoreboard sidebar
+  objective as the HUD draws it: `ClientScoreboardObjective { name, title, entries }`, using
+  the local player's team sidebar slot when set and otherwise the global `sidebar` slot. Up to
+  15 visible (`!owner.starts_with('#')`) entries are returned in vanilla `SCORE_DISPLAY_ORDER`,
+  each carrying `owner`, optional `display_name`, team-formatted `formatted_line`, numeric
+  `score`, and formatted `score_text`. `client_scoreboard_team(player_name)` reads the
+  `ClientTeamInfo` (`name`, `display_name`, `prefix`, `suffix`, `color` as `0xRRGGBB`,
+  `members`) for `player_name`. Both return `None` outside a logged-in client world;
+  `Hooks::client_scoreboard_updated` fires after remote scoreboard packets update the board.
 - `ClientHost::local_item_use()` is the item in use: `ItemUse { hand, ticks_used, ticks_remaining }`
   (`isUsingItem`, `getUsedItemHand`, `getTicksUsingItem`, `getUseItemRemainingTicks`).
   `ticks_used + ticks_remaining` is the use duration. It is `None` when no item is in use or no world

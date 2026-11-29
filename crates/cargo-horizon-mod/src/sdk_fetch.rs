@@ -84,11 +84,18 @@ pub(crate) fn game_tree(project: &Path) -> Result<Option<PathBuf>, String> {
     ) else {
         return Ok(None);
     };
+    // A developer-linked SDK: `.horizon/sdk/api` is a symlink to a game checkout (a fork's build,
+    // which has no signed release). It is built against like a checkout the project lies in.
+    let link = project.join(DIR).join("api");
+    let linked = fs::symlink_metadata(&link).is_ok_and(|m| m.file_type().is_symlink())
+        && link
+            .canonicalize()
+            .is_ok_and(|target| dependency.starts_with(target));
     let Some(root) = dependency
         .ends_with("crates/horizon-mod-api")
         .then(|| dependency.parent().and_then(Path::parent))
         .flatten()
-        .filter(|root| project.starts_with(root))
+        .filter(|root| linked || project.starts_with(root))
     else {
         return Ok(None);
     };

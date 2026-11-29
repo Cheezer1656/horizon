@@ -7,7 +7,7 @@ impl Game<'_> {
     pub(in crate::game) fn native_client_title_received(
         &mut self,
         kind: mod_api::ClientTitleKind,
-        message: &mut mod_api::Text,
+        message: &mut Text,
         cancel: &mut bool,
     ) {
         self.fire_client_title_received(kind, message, cancel);
@@ -22,19 +22,13 @@ impl Game<'_> {
         if !mod_api::__private::listened(mod_api::HookId::ClientTitleReceived) {
             return true;
         }
-        let mut message = match &line {
-            Some(text) => match horizon_client_lib::api_text::to_api(text) {
-                Ok(api) => api,
-                Err(_) => return true,
-            },
-            None => mod_api::Text::literal(""),
-        };
         let mut cancel = false;
-        self.native_client_title_received(kind, &mut message, &mut cancel);
-        if let Some(target) = line
-            && let Ok(text) = horizon_client_lib::api_text::to_engine(&message)
-        {
-            *target = text;
+        match line {
+            Some(target) => self.native_client_title_received(kind, target, &mut cancel),
+            None => {
+                let mut empty = Text::default();
+                self.native_client_title_received(kind, &mut empty, &mut cancel);
+            }
         }
         !cancel
     }

@@ -405,9 +405,17 @@ impl Game<'_> {
                 }
                 self.move_remote_text_display(p.id, p.position, Some((rotation[0], rotation[1])));
                 self.move_remote_interaction(p.id, p.position);
+                if let Ok(eid) = u32::try_from(p.id)
+                    && let Some(handle) = self.entity(eid)
+                {
+                    self.native_client_entity_added(handle, &kind);
+                }
             }
             C::RemoveEntities(p) => {
                 for &id in &p.ids {
+                    if let Ok(eid) = u32::try_from(id) {
+                        self.native_client_entity_removed(eid);
+                    }
                     self.forget_remote_entity_construction(id);
                     if let Some(r) = self.remote.as_mut() {
                         if let Some(uuid) = r.level_players.remove(&id) {
@@ -830,11 +838,17 @@ impl Game<'_> {
                 self.remote_object_data(p.id, &p.values);
                 self.remote_projectile_data(p.id, &p.values);
                 self.remote_dragon_data(p.id, &p.values);
+                if let Ok(eid) = u32::try_from(p.id)
+                    && let Some(handle) = self.entity(eid)
+                {
+                    self.native_client_entity_metadata_updated(handle);
+                }
             }
             // ClientPacketListener.handleSetEquipment: what a mob or another
             // player holds and wears (EquipmentSlot ordinals).
             C::SetEquipment(p) => {
                 self.remote_object_equipment(p.id, &p.slots);
+                let changed_slots: Vec<u8> = p.slots.iter().map(|(slot, _)| *slot).collect();
                 let items: Vec<(u8, Option<Arc<str>>, Option<ItemStack>)> = p
                     .slots
                     .iter()
@@ -872,6 +886,24 @@ impl Game<'_> {
                                 .map(|item| ItemStack::new(&item, 1))
                         });
                         m.set_equipment_stack(slot as usize, stack);
+                    }
+                }
+                if let Ok(eid) = u32::try_from(p.id)
+                    && let Some(handle) = self.entity(eid)
+                {
+                    for slot_id in changed_slots {
+                        let slot = match slot_id {
+                            0 => mod_api::EquipmentSlot::MainHand,
+                            1 => mod_api::EquipmentSlot::OffHand,
+                            2 => mod_api::EquipmentSlot::Feet,
+                            3 => mod_api::EquipmentSlot::Legs,
+                            4 => mod_api::EquipmentSlot::Chest,
+                            5 => mod_api::EquipmentSlot::Head,
+                            6 => mod_api::EquipmentSlot::Body,
+                            7 => mod_api::EquipmentSlot::Saddle,
+                            _ => continue,
+                        };
+                        self.native_client_entity_equipment_changed(handle, slot);
                     }
                 }
             }

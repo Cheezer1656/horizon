@@ -8096,14 +8096,22 @@ impl Game<'_> {
                 );
             }
             // Other players on a server: PlayerRenderer's HumanoidArmorLayer.
+            let render_style = self.resolve_entity_render_style(mob.id, &mob.kind.id);
             let armor = if is_player {
-                self.worn_armor_layers(mob)
+                self.worn_armor_layers_masked(mob, render_style.hide_armor_mask)
             } else {
                 Vec::new()
             };
             // `HumanoidArmorLayer` for the mob's own equipment: each worn
             // stack's `equippable` asset in the equipment table.
-            let worn = self.mob_armor_layers(mob);
+            let mut worn = self.mob_armor_layers(mob);
+            if render_style.hide_armor_mask != 0 {
+                for (i, slot) in worn.iter_mut().enumerate() {
+                    if render_style.hide_armor_mask & (1 << i) != 0 {
+                        *slot = None;
+                    }
+                }
+            }
             let body = out.len();
             // The GPU path: an ordinary mob (or unarmored player when improved transparency is
             // off and `SkinModels::tagged` permits `OIT_ENTITY`), no layers the CPU path changes
@@ -8115,6 +8123,7 @@ impl Game<'_> {
                 && !modded
                 && !layers_only
                 && !seen_invisible
+                && !render_style.has_color_override()
                 && silhouette_on_gpu
                 && armor.is_empty()
                 && !matches!(
@@ -8204,7 +8213,7 @@ impl Game<'_> {
                 // the others have no `isInvisible` check.
                 let chest = mob.extra.slot_id(horizon_items::equipment::CHEST);
                 // `CapeLayer` and `Deadmau5EarsLayer`: `!state.isInvisible`, whoever sees the body.
-                if !invisible {
+                if !invisible && !render_style.hide_cape {
                     self.player_cape_geometry(mob, chest, camera, alpha as f32, packed, out);
                 }
                 if !invisible
@@ -8241,7 +8250,7 @@ impl Game<'_> {
             }
             // CustomHeadLayer (a pumpkin, skull or head item) included.
             if layers {
-                if !modded {
+                if !modded && !render_style.hide_head {
                     // Held items join the GPU path's draws, their silhouette too.
                     let skin = (skinning && silhouette_on_gpu).then_some(&mut skinned);
                     self.mob_block_geometry(mob, camera, alpha, packed, skin, out);
@@ -8249,6 +8258,10 @@ impl Game<'_> {
                 self.mod_layer_geometry(mob, who, parts, added, alpha as f32, camera, packed, out);
             }
             self.mod_render_post(mob, who, parts, alpha as f32, camera, packed, out);
+            super::native_hooks::apply_entity_render_style(
+                &mut out[entity_start..],
+                render_style,
+            );
             if let Some(rgb) = outline {
                 self.mark_outline(&out[entity_start..], rgb);
                 if let Some(((first, _, _), _)) = skinned {

@@ -159,6 +159,52 @@ pub trait EntitiesBackend {
     /// 386.
     #[access(WorldOnly)]
     fn entity_name(&self, entity: EntityRef) -> Option<String>;
+    /// Side: both.
+    /// The entity's display name as styled `Text` (`Entity.getDisplayName`), preserving
+    /// formatting, colours and child components. None for a stale or absent handle.
+    #[access(WorldOnly)]
+    fn entity_display_name(&self, entity: EntityRef) -> Result<Option<Text>, TextFormError>;
+    /// Side: both.
+    /// The entity's custom name as styled `Text` (`Entity.getCustomName`), or `None` when
+    /// no custom name is set or the handle is stale.
+    #[access(WorldOnly)]
+    fn entity_custom_name_text(&self, entity: EntityRef) -> Result<Option<Text>, TextFormError>;
+    /// Side: client.
+    /// The item stack worn or held in `slot` by a client-tracked player, mob, armor stand
+    /// or dragon, including complete data components (skulls, custom data, dyes, enchants).
+    /// None when empty, unsupported, outside a client world or for a stale handle.
+    #[access(WorldOnly)]
+    fn entity_client_equipment(
+        &self,
+        entity: EntityRef,
+        slot: EquipmentSlot,
+    ) -> Option<ItemStack>;
+    /// Side: client.
+    /// The synced `[health, max_health]` of a client-tracked player, mob, armor stand or
+    /// dragon. None for non-living entities, outside a client world or for a stale handle.
+    #[access(WorldOnly)]
+    fn entity_client_health(&self, entity: EntityRef) -> Option<[f32; 2]>;
+    /// Side: client.
+    /// Synced visibility, glow, name-visibility, baby and tick-count flags on a client entity.
+    /// None outside a client world or for a stale/absent handle.
+    #[access(WorldOnly)]
+    fn entity_client_flags(&self, entity: EntityRef) -> Option<ClientEntityFlags>;
+    /// Side: client.
+    /// The complete item stack held by a client-tracked dropped item (`minecraft:item`) or
+    /// item frame (`minecraft:item_frame`, `minecraft:glow_item_frame`). None for other
+    /// entity kinds, empty frames, outside a client world or for a stale handle.
+    #[access(WorldOnly)]
+    fn entity_client_item_stack(&self, entity: EntityRef) -> Option<ItemStack>;
+    /// Side: client.
+    /// Content shown by a client-tracked `text_display`, `item_display` or `block_display`.
+    /// None for other entity kinds, outside a client world or for a stale handle.
+    #[access(WorldOnly)]
+    fn entity_client_display(&self, entity: EntityRef) -> Option<ClientDisplayData>;
+    /// Side: client.
+    /// Direct passengers currently riding `entity` on the client, in boarding order.
+    /// None outside a client world or for a stale/absent handle.
+    #[access(WorldOnly)]
+    fn entity_client_passengers(&self, entity: EntityRef) -> Option<Vec<EntityRef>>;
     /// Side: server.
     /// Whether the entity's name shows over it at any distance
     /// (`Entity.isCustomNameVisible`); false for the kinds that keep no name.

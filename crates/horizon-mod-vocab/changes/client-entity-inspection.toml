@@ -1,0 +1,27 @@
+ids = [
+    "method:EntitiesBackend::entity_display_name",
+    "method:EntitiesBackend::entity_custom_name_text",
+    "method:EntitiesBackend::entity_client_equipment",
+    "method:EntitiesBackend::entity_client_health",
+    "method:EntitiesBackend::entity_client_flags",
+    "method:EntitiesBackend::entity_client_item_stack",
+    "method:EntitiesBackend::entity_client_display",
+    "method:EntitiesBackend::entity_client_passengers",
+    "method:LevelsBackend::level_client_block_entities",
+    "method:LevelsBackend::level_client_loaded_chunks",
+    "method:LevelsBackend::level_client_map_data",
+    "hook:client_entity_added",
+    "hook:client_entity_removed",
+    "hook:client_entity_metadata_updated",
+    "hook:client_entity_equipment_changed",
+    "hook:entity_render_style",
+    "type:ClientEntityFlags",
+    "type:ClientDisplayData",
+    "type:ClientEntityAddedEvent",
+    "type:ClientEntityRemovedEvent",
+    "type:ClientEntityMetadataUpdatedEvent",
+    "type:ClientEntityEquipmentChangedEvent",
+    "type:EntityRenderStyleEvent"
+]
+why = "Adds read-only multiplayer client inspection for entity styled names, equipment, health, flags, dropped items, displays, passengers, client block entities, loaded chunks and filled maps; wires armor stands into entity_outline; and adds client entity lifecycle and entity_render_style hooks."
+migrate = "Additive. Existing server-only contracts remain unchanged."

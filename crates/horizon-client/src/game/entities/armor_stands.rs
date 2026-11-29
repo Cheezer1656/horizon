@@ -332,6 +332,23 @@ impl Game<'_> {
     pub(super) fn player_armor_layers(&self) -> Vec<(&Part, [f32; 4], u32, u32, bool)> {
         self.stack_armor_layers(&self.armor)
     }
+    /// `HumanoidArmorLayer` for the player, skipping slots marked in `hide_mask`
+    /// (`1` = head, `2` = chest, `4` = legs, `8` = feet).
+    pub(super) fn player_armor_layers_masked(
+        &self,
+        hide_mask: u8,
+    ) -> Vec<(&Part, [f32; 4], u32, u32, bool)> {
+        if hide_mask == 0 {
+            return self.player_armor_layers();
+        }
+        let mut masked = self.armor.each_ref().map(|s| s.as_ref().map(|s| (&*s.item, Some(s))));
+        for (i, slot) in masked.iter_mut().enumerate() {
+            if hide_mask & (1 << i) != 0 {
+                *slot = None;
+            }
+        }
+        self.armor_layers(masked)
+    }
     /// `HumanoidArmorLayer` for worn stacks (head to feet), trims included.
     pub(super) fn stack_armor_layers(
         &self,
@@ -343,14 +360,24 @@ impl Game<'_> {
                 .map(|s| s.as_ref().map(|s| (&*s.item, Some(s)))),
         )
     }
-    /// `HumanoidArmorLayer` for another player's model: the armour it wears
-    /// (`extra.equipment`, head to feet).
-    pub(super) fn worn_armor_layers(&self, m: &Mob) -> Vec<(&Part, [f32; 4], u32, u32, bool)> {
+    /// `HumanoidArmorLayer` for another player's model (`extra.equipment`, head to feet),
+    /// skipping slots in `hide_mask`.
+    pub(super) fn worn_armor_layers_masked(
+        &self,
+        m: &Mob,
+        hide_mask: u8,
+    ) -> Vec<(&Part, [f32; 4], u32, u32, bool)> {
         let e = &m.extra;
-        self.armor_layers(
-            horizon_items::equipment::ARMOR
-                .map(|slot| e.slot_stack(slot).map(|stack| (&*stack.item, Some(stack)))),
-        )
+        let mut worn = horizon_items::equipment::ARMOR
+            .map(|slot| e.slot_stack(slot).map(|stack| (&*stack.item, Some(stack))));
+        if hide_mask != 0 {
+            for (i, slot) in worn.iter_mut().enumerate() {
+                if hide_mask & (1 << i) != 0 {
+                    *slot = None;
+                }
+            }
+        }
+        self.armor_layers(worn)
     }
     /// [`worn_equipment_layers`] on the game's item table and equipment assets.
     pub(super) fn mob_armor_layers(&self, m: &Mob) -> horizon_client::mobs::render::WornArmor<'_> {
@@ -1885,20 +1912,57 @@ impl Game<'_> {
             let probe = a.light_probe(alpha, |x, y, z| self.world.light(x, y, z));
             let light = self.world.light(probe[0], probe[1], probe[2]);
             let packed = a.render_light(light);
-            let skinned = if skinning {
+            let outline = self
+                .thing_outline(a.id, "minecraft:armor_stand")
+                .filter(|_| sight.camera);
+            let render_style = self.resolve_entity_render_style(a.id, "minecraft:armor_stand");
+            let use_skinning = skinning && !render_style.has_color_override();
+            let masked_stand;
+            let drawn_stand = if render_style.hide_armor_mask != 0 || render_style.hide_head {
+                let mut cloned = a.clone();
+                // ArmorStand equipment slots: 2 = feet, 3 = legs, 4 = chest, 5 = head.
+                if render_style.hide_armor_mask & 1 != 0 || render_style.hide_head {
+                    cloned.equipment[5] = None;
+                }
+                if render_style.hide_armor_mask & 2 != 0 {
+                    cloned.equipment[4] = None;
+                }
+                if render_style.hide_armor_mask & 4 != 0 {
+                    cloned.equipment[3] = None;
+                }
+                if render_style.hide_armor_mask & 8 != 0 {
+                    cloned.equipment[2] = None;
+                }
+                masked_stand = cloned;
+                &masked_stand
+            } else {
+                a
+            };
+            let skinned = if use_skinning {
                 let mut models = self.skin_models.borrow_mut();
                 let mut frame = self.skin_frame.borrow_mut();
                 let mark = frame.mark();
                 let mut skin = horizon_client::mobs::skin::Skin::new(&mut models, &mut frame);
-                self.armor_stand_vertices(a, base, packed, Some(&mut skin), out);
+                self.armor_stand_vertices(drawn_stand, base, packed, Some(&mut skin), out);
                 Some((mark, skin.bounds))
             } else {
-                self.armor_stand_vertices(a, base, packed, None, out);
+                self.armor_stand_vertices(drawn_stand, base, packed, None, out);
                 None
             };
+            super::native_hooks::apply_entity_render_style(
+                &mut out[entity_start..],
+                render_style,
+            );
+            if let Some(rgb) = outline {
+                self.mark_outline(&out[entity_start..], rgb);
+                if let Some(((first, _, _), _)) = skinned {
+                    let color = horizon_client::mobs::render::abgr(rgb);
+                    self.skin_frame.borrow_mut().outline_since(first, color);
+                }
+            }
             if culling.rays_only() {
                 self.ray_only(out, entity_start);
-            } else if !self.tracked_entity_glowing(a.id) {
+            } else if outline.is_none() && !self.tracked_entity_glowing(a.id) {
                 self.culled_for_rays(|| self.cull_skinned(out, entity_start, skinned));
             }
         }

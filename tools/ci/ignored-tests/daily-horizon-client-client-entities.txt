@@ -1,0 +1,2 @@
+# The client entity inspection fixture uses prepared 26.3 resources.
+horizon-client game::native_client_entities::client_entity_inspection_tests::client_entity_inspection_reads_equipment_health_flags_displays_and_maps lib daily resources

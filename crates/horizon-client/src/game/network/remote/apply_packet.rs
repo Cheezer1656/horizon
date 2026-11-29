@@ -1903,7 +1903,10 @@ impl Game<'_> {
             C::SetBorderSize(p) => self.border.set_size(p.size),
             C::SetBorderWarningDelay(p) => self.border.warning_time = p.delay,
             C::SetBorderWarningDistance(p) => self.border.warning_distance = p.blocks,
-            C::SetObjective(p) => self.remote_objective(p),
+            C::SetObjective(p) => {
+                self.remote_objective(p);
+                self.native_client_scoreboard_updated(mod_api::ClientScoreboardChange::Objective);
+            }
             C::SetDisplayObjective(p) => {
                 // DisplaySlot ids: list, sidebar, below_name, then the team sidebars.
                 let slot = match p.slot {
@@ -1918,6 +1921,7 @@ impl Game<'_> {
                 let board = &mut self.score.board;
                 let objective = board.objective(&p.objective).map(|o| o.name.clone());
                 board.set_display_objective(&slot, objective.as_deref());
+                self.native_client_scoreboard_updated(mod_api::ClientScoreboardChange::DisplaySlot);
             }
             C::SetScore(p) => {
                 let board = &mut self.score.board;
@@ -1930,12 +1934,19 @@ impl Game<'_> {
                         .map(horizon_client::scoreboard::tag_to_json);
                     s.number_format = p.number_format.as_ref().map(number_format);
                 }
+                self.native_client_scoreboard_updated(mod_api::ClientScoreboardChange::Score);
             }
-            C::ResetScore(p) => match &p.objective {
-                Some(o) => self.score.board.reset_one(&p.owner, o),
-                None => self.score.board.reset_all(&p.owner),
-            },
-            C::SetPlayerTeam(p) => self.remote_team(p),
+            C::ResetScore(p) => {
+                match &p.objective {
+                    Some(o) => self.score.board.reset_one(&p.owner, o),
+                    None => self.score.board.reset_all(&p.owner),
+                }
+                self.native_client_scoreboard_updated(mod_api::ClientScoreboardChange::ResetScore);
+            }
+            C::SetPlayerTeam(p) => {
+                self.remote_team(p);
+                self.native_client_scoreboard_updated(mod_api::ClientScoreboardChange::Team);
+            }
             C::SetSimulationDistance(p) => {
                 if let Some(r) = self.remote.as_mut() {
                     r.simulation_distance = p.distance;

@@ -113,6 +113,31 @@ pub trait ClientSession {
         )
     }
     /// Side: client.
+    /// The active scoreboard sidebar objective as the HUD draws it: the local player's
+    /// team sidebar slot when set, else the `sidebar` slot, with up to 15 visible entries
+    /// in vanilla `SCORE_DISPLAY_ORDER` (team formatting and number formats applied).
+    /// None outside a logged-in client world or when no sidebar objective is displayed.
+    /// Sends nothing.
+    fn client_scoreboard_sidebar(&self) -> Option<ClientScoreboardObjective> {
+        crate::world::phase::unprovided(
+            "ClientSession::client_scoreboard_sidebar",
+            "client_scoreboard_sidebar",
+            crate::world::phase::LoadAccess::ClientSetup,
+        )
+    }
+    /// Side: client.
+    /// The scoreboard team that `player_name` belongs to on this client, with its display
+    /// name, prefix, suffix, RGB colour and member list. None outside a logged-in client
+    /// world or when `player_name` is not on any team. Sends nothing.
+    fn client_scoreboard_team(&self, player_name: &str) -> Option<ClientTeamInfo> {
+        let _ = player_name;
+        crate::world::phase::unprovided(
+            "ClientSession::client_scoreboard_team",
+            "client_scoreboard_team",
+            crate::world::phase::LoadAccess::ClientSetup,
+        )
+    }
+    /// Side: client.
     /// Existing local frame counters; None outside a logged-in client world.
     /// This read collects no history and sends nothing anywhere.
     fn client_frame_stats(&self) -> Option<ClientFrameStats> {

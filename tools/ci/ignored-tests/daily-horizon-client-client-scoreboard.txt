@@ -1,0 +1,2 @@
+# The scoreboard hook fixture uses prepared 26.3 resources.
+horizon-client game::native_hooks::client_scoreboard_updated::client_scoreboard_updated_tests::scoreboard_packets_fire_client_scoreboard_updated_with_live_sidebar lib daily resources

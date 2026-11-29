@@ -66,6 +66,27 @@ impl Game<'_> {
         Some(waypoints(&self.waypoints))
     }
 
+    /// The active scoreboard sidebar objective as the HUD draws it ([`scoreboard_sidebar`]);
+    /// None outside a logged-in client world or when no sidebar objective is displayed.
+    pub(super) fn native_client_scoreboard_sidebar(
+        &self,
+    ) -> Option<mod_api::ClientScoreboardObjective> {
+        self.native_session()?;
+        let objective = self.sidebar_objective()?;
+        Some(scoreboard_sidebar(&self.score.board, objective))
+    }
+
+    /// The scoreboard team `player_name` belongs to ([`scoreboard_team`]); None outside a
+    /// logged-in client world or when `player_name` is on no team.
+    pub(super) fn native_client_scoreboard_team(
+        &self,
+        player_name: &str,
+    ) -> Option<mod_api::ClientTeamInfo> {
+        self.native_session()?;
+        let team = self.score.board.players_team(player_name)?;
+        Some(scoreboard_team(team))
+    }
+
     /// The local player's item use (`isUsingItem`, `getUsedItemHand`, `getTicksUsingItem`,
     /// `getUseItemRemainingTicks`); None when no item is in use or outside a logged-in client
     /// world.
@@ -223,6 +244,64 @@ fn waypoints(waypoints: &horizon_client::locator_bar::ClientWaypoints) -> mod_ap
         })
         .collect();
     mod_api::ClientWaypoints::new(entries)
+}
+
+/// `Hud.displayScoreboardSidebar`'s visible objective and entries, using `hud_overlays::sidebar_entries`
+/// so the mod read matches the sidebar order, `#`-hidden filter, 15-entry cap and team formatting.
+fn scoreboard_sidebar(
+    board: &horizon_client::scoreboard::Scoreboard,
+    objective: &horizon_client::scoreboard::Objective,
+) -> mod_api::ClientScoreboardObjective {
+    use super::api_values::TryIntoApi;
+    use horizon_client::scoreboard::{NumberFormat, comp_text};
+    let text = |text: &horizon_client::text::Text| {
+        text.try_into_api()
+            .unwrap_or_else(|_| mod_api::Text::literal(text.plain()))
+    };
+    let format = objective.format_or_default(NumberFormat::sidebar_default());
+    let entries = horizon_client::hud_overlays::sidebar_entries(board, objective)
+        .into_iter()
+        .map(|entry| {
+            let formatted = match board.players_team(&entry.owner) {
+                Some(team) => team.formatted_name(entry.owner_name()),
+                None => entry.owner_name(),
+            };
+            let display_name = entry.display.as_ref().map(|d| text(&comp_text(d)));
+            let score_text = text(&entry.format_value(&format));
+            mod_api::ClientScoreboardEntry::new(
+                entry.owner,
+                display_name,
+                text(&formatted),
+                entry.value,
+                score_text,
+            )
+        })
+        .collect();
+    mod_api::ClientScoreboardObjective::new(
+        objective.name.clone(),
+        text(&objective.display_text()),
+        entries,
+    )
+}
+
+/// One `PlayerTeam` snapshot as held on the client scoreboard.
+fn scoreboard_team(team: &horizon_client::scoreboard::Team) -> mod_api::ClientTeamInfo {
+    use super::api_values::TryIntoApi;
+    use horizon_client::scoreboard::{comp_text, team_color_rgb};
+    let text = |text: &horizon_client::text::Text| {
+        text.try_into_api()
+            .unwrap_or_else(|_| mod_api::Text::literal(text.plain()))
+    };
+    let color = team.color.as_deref().and_then(team_color_rgb);
+    let members = team.players.iter().cloned().collect();
+    mod_api::ClientTeamInfo::new(
+        team.name.clone(),
+        text(&comp_text(&team.display_name)),
+        text(&comp_text(&team.prefix)),
+        text(&comp_text(&team.suffix)),
+        color,
+        members,
+    )
 }
 
 #[cfg(test)]
@@ -600,5 +679,87 @@ pub(super) mod tests {
             game.remote = None;
             assert_eq!(current.block_breaking(game), None);
         });
+    }
+
+    /// The sidebar snapshot and team snapshot match vanilla's `SCORE_DISPLAY_ORDER`,
+    /// `#`-hidden filter, 15-entry cap, team formatting and number formats.
+    #[test]
+    fn the_scoreboard_sidebar_and_team_read_as_drawn() {
+        use horizon_client::scoreboard::{NumberFormat, RenderType, Scoreboard};
+        let mut board = Scoreboard::default();
+        board.add_objective(
+            "sb",
+            "dummy",
+            serde_json::json!({"text": "SKYBLOCK", "color": "yellow", "bold": true}),
+            RenderType::Integer,
+            false,
+            Some(NumberFormat::Blank),
+        );
+        let team = board.add_team("line1");
+        team.display_name = serde_json::json!("Line One");
+        team.prefix = serde_json::json!({"text": "Purse: ", "color": "white"});
+        team.suffix = serde_json::json!({"text": "1,234", "color": "gold"});
+        team.color = Some("gold".to_owned());
+        board.add_to_team("a_holder", "line1");
+
+        // Hidden entry (`#` prefix) must not appear.
+        board.score_mut("#hidden", "sb").value = 999;
+        // Tie-break on score = 10: case-insensitive owner order ("a_holder" before "B_holder").
+        board.score_mut("B_holder", "sb").value = 10;
+        let a = board.score_mut("a_holder", "sb");
+        a.value = 10;
+        a.display = Some(serde_json::json!(""));
+        // 16 extra low-priority entries verify the 15-entry cap.
+        for i in 0..16 {
+            let entry = board.score_mut(&format!("row_{i:02}"), "sb");
+            entry.value = i;
+            if i == 15 {
+                entry.number_format = Some(NumberFormat::Fixed(serde_json::json!("TOP")));
+            }
+        }
+
+        fn plain(text: &mod_api::Text) -> String {
+            let own = match &text.content {
+                mod_api::text::TextContent::Literal(words) => words.as_str(),
+                _ => "",
+            };
+            text.children
+                .iter()
+                .map(plain)
+                .fold(own.to_owned(), |all, c| all + &c)
+        }
+        let objective = board.objective("sb").unwrap();
+        let snap = scoreboard_sidebar(&board, objective);
+        assert_eq!(snap.name, "sb");
+        assert_eq!(plain(&snap.title), "SKYBLOCK");
+        assert_eq!(snap.entries.len(), 15, "capped at 15 visible entries");
+        assert!(
+            snap.entries.iter().all(|e| e.owner != "#hidden"),
+            "#-prefixed entries are hidden"
+        );
+        // Score 15 ("row_15") is highest, with Fixed number format "TOP".
+        assert_eq!(snap.entries[0].owner, "row_15");
+        assert_eq!(snap.entries[0].score, 15);
+        assert_eq!(plain(&snap.entries[0].score_text), "TOP");
+        // Tie at score 10: a_holder < B_holder (case-insensitive), followed by row_10.
+        let ten: Vec<_> = snap
+            .entries
+            .iter()
+            .filter(|e| e.score == 10)
+            .map(|e| e.owner.as_str())
+            .collect();
+        assert_eq!(ten, vec!["a_holder", "B_holder", "row_10"]);
+        let a_entry = snap.entries.iter().find(|e| e.owner == "a_holder").unwrap();
+        assert_eq!(plain(&a_entry.formatted_line), "Purse: 1,234");
+        assert_eq!(a_entry.display_name.as_ref().map(plain), Some(String::new()));
+        assert_eq!(plain(&a_entry.score_text), "");
+
+        let team_snap = scoreboard_team(board.players_team("a_holder").unwrap());
+        assert_eq!(team_snap.name, "line1");
+        assert_eq!(plain(&team_snap.display_name), "Line One");
+        assert_eq!(plain(&team_snap.prefix), "Purse: ");
+        assert_eq!(plain(&team_snap.suffix), "1,234");
+        assert_eq!(team_snap.color, Some(0xFFAA00));
+        assert_eq!(team_snap.members, vec!["a_holder"]);
     }
 }

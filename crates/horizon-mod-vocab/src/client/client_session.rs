@@ -220,3 +220,124 @@ pub enum ClientWaypointTarget {
     /// A bearing in radians (`AzimuthWaypoint`).
     Azimuth(f32),
 }
+
+/// The active scoreboard sidebar objective (`Hud.displayScoreboardSidebar`), read with
+/// `ClientSession::client_scoreboard_sidebar`: the player's team sidebar slot when set,
+/// else the global `sidebar` display slot, with up to 15 visible entries in drawn order.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+#[derive(horizon_mod_api_macros::Wire)]
+pub struct ClientScoreboardObjective {
+    /// The objective's internal name (`Objective.getName`).
+    pub name: String,
+    /// The objective's header title (`Objective.getDisplayName`).
+    pub title: Text,
+    /// Visible sidebar lines in vanilla `SCORE_DISPLAY_ORDER` (up to 15 entries).
+    pub entries: Vec<ClientScoreboardEntry>,
+}
+
+impl ClientScoreboardObjective {
+    /// A sidebar objective from its parts.
+    pub fn new(name: String, title: Text, entries: Vec<ClientScoreboardEntry>) -> Self {
+        Self {
+            name,
+            title,
+            entries,
+        }
+    }
+}
+
+/// One visible entry on the client's scoreboard sidebar.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+#[derive(horizon_mod_api_macros::Wire)]
+pub struct ClientScoreboardEntry {
+    /// The score holder's raw owner name (`PlayerScoreEntry.owner`).
+    pub owner: String,
+    /// Optional per-entry display name override sent by the server (`PlayerScoreEntry.display`).
+    pub display_name: Option<Text>,
+    /// The rendered line text after applying the owner's team prefix, colour and suffix
+    /// (`PlayerTeam.formatNameForTeam`).
+    pub formatted_line: Text,
+    /// The numeric score value (`PlayerScoreEntry.value`).
+    pub score: i32,
+    /// The formatted score column text (`PlayerScoreEntry.formatValue`).
+    pub score_text: Text,
+}
+
+impl ClientScoreboardEntry {
+    /// A sidebar entry from its parts.
+    pub fn new(
+        owner: String,
+        display_name: Option<Text>,
+        formatted_line: Text,
+        score: i32,
+        score_text: Text,
+    ) -> Self {
+        Self {
+            owner,
+            display_name,
+            formatted_line,
+            score,
+            score_text,
+        }
+    }
+}
+
+/// A client-side scoreboard team (`PlayerTeam`), read with
+/// `ClientSession::client_scoreboard_team`.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+#[derive(horizon_mod_api_macros::Wire)]
+pub struct ClientTeamInfo {
+    /// The team's internal name (`PlayerTeam.getName`).
+    pub name: String,
+    /// The team's display name (`PlayerTeam.getDisplayName`).
+    pub display_name: Text,
+    /// The prefix prepended to members' names (`PlayerTeam.getPlayerPrefix`).
+    pub prefix: Text,
+    /// The suffix appended to members' names (`PlayerTeam.getPlayerSuffix`).
+    pub suffix: Text,
+    /// The team's RGB colour (`0xRRGGBB`), or `None` when reset/unset.
+    pub color: Option<u32>,
+    /// Member names currently on this team, in scoreboard order.
+    pub members: Vec<String>,
+}
+
+impl ClientTeamInfo {
+    /// A team snapshot from its parts.
+    pub fn new(
+        name: String,
+        display_name: Text,
+        prefix: Text,
+        suffix: Text,
+        color: Option<u32>,
+        members: Vec<String>,
+    ) -> Self {
+        Self {
+            name,
+            display_name,
+            prefix,
+            suffix,
+            color,
+            members,
+        }
+    }
+}
+
+/// Which kind of remote scoreboard packet triggered `Hooks::client_scoreboard_updated`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+#[derive(horizon_mod_api_macros::Wire)]
+pub enum ClientScoreboardChange {
+    /// An objective was created, edited or removed (`ClientboundSetObjectivePacket`).
+    Objective,
+    /// A display slot assignment changed (`ClientboundSetDisplayObjectivePacket`).
+    DisplaySlot,
+    /// A score entry was set or updated (`ClientboundSetScorePacket`).
+    Score,
+    /// One or all scores for a holder were reset (`ClientboundResetScorePacket`).
+    ResetScore,
+    /// A scoreboard team or its membership changed (`ClientboundSetPlayerTeamPacket`).
+    Team,
+}

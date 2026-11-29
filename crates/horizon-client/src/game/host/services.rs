@@ -38,6 +38,20 @@ impl ClientSession for Game<'_> {
         );
         self.native_client_waypoints()
     }
+    fn client_scoreboard_sidebar(&self) -> Option<ClientScoreboardObjective> {
+        mod_api::__private::check_access(
+            "client_scoreboard_sidebar",
+            mod_api::__private::LoadAccess::ClientSetup,
+        );
+        self.native_client_scoreboard_sidebar()
+    }
+    fn client_scoreboard_team(&self, player_name: &str) -> Option<ClientTeamInfo> {
+        mod_api::__private::check_access(
+            "client_scoreboard_team",
+            mod_api::__private::LoadAccess::ClientSetup,
+        );
+        self.native_client_scoreboard_team(player_name)
+    }
     fn client_frame_stats(&self) -> Option<ClientFrameStats> {
         mod_api::__private::check_access(
             "client_frame_stats",

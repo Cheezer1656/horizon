@@ -1,0 +1,3 @@
+ids = ["method:ClientSession::client_scoreboard_sidebar", "method:ClientSession::client_scoreboard_team", "hook:client_scoreboard_updated", "type:ClientScoreboardObjective", "type:ClientScoreboardEntry", "type:ClientTeamInfo", "type:ClientScoreboardChange", "type:ClientScoreboardUpdatedEvent"]
+why = "Adds read-only client scoreboard sidebar and team snapshots plus a client_scoreboard_updated hook after remote scoreboard packets are applied."
+migrate = "Additive. Reads return None outside a logged-in client world; without listeners the packet path does nothing extra."

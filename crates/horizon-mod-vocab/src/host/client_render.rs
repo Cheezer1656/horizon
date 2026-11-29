@@ -56,6 +56,41 @@ pub trait ClientRenderClientHost {
     #[access(WorldOnly)]
     fn mod_image(&mut self, width: u32, height: u32, rgba: &[u8]) -> bool;
     /// Side: client.
+    /// Allocates a dedicated per-mod runtime RGBA8 texture slot (up to 16 textures and 4 MiB total
+    /// RGBA pixels per mod, max 1024 x 1024 per texture). Draw with `DrawContext::mod_texture` or
+    /// `DrawContext::pipeline_textured_rect`.
+    #[access(ClientSetup)]
+    fn allocate_mod_texture(
+        &mut self,
+        width: u32,
+        height: u32,
+        rgba: &[u8],
+    ) -> Result<ModTextureRef, ModTextureError>;
+    /// Side: client.
+    /// Replaces the RGBA8 pixels (and optionally dimensions) of an existing per-mod texture handle.
+    #[access(ClientSetup)]
+    fn update_mod_texture(
+        &mut self,
+        texture: ModTextureRef,
+        width: u32,
+        height: u32,
+        rgba: &[u8],
+    ) -> Result<(), ModTextureError>;
+    /// Side: client.
+    /// Releases a previously allocated per-mod runtime texture handle, reclaiming its slot and
+    /// pixel budget.
+    #[access(ClientSetup)]
+    fn free_mod_texture(&mut self, texture: ModTextureRef) -> bool;
+    /// Side: client.
+    /// Configures animated `§z` / `TextStyle::chroma` text rendering across all GUI text.
+    #[access(ClientSetup)]
+    fn set_chroma_text_style(&mut self, style: ChromaTextStyle);
+    /// Side: client.
+    /// Installs client-side global text replacement rules applied during font measurement,
+    /// wrapping, and drawing.
+    #[access(ClientSetup)]
+    fn set_text_replacements(&mut self, rules: &[ClientTextReplacement]);
+    /// Side: client.
     /// For a client mod drawing a block's faces itself (a copycat drawing its material's, from
     /// `block_sprites`): the 0xRRGGBB colour a face of `state` with tint index `tint_index`
     /// (`FaceSprite::tint_index`) is multiplied by at `pos`, as the chunk mesher tints it there

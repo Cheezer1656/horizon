@@ -8,5 +8,8 @@ mod crate_root {
         pub(crate) mod render_pipeline {
             pub(crate) fn validate_render_pipelines<T>(_: &str, _: &[T], _: &mut Vec<T>) {}
         }
+        pub(crate) mod gui_pipeline {
+            pub(crate) fn validate_gui_render_pipelines<T>(_: &str, _: &[T], _: &mut Vec<T>) {}
+        }
     }
 }

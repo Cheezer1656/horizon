@@ -5,6 +5,20 @@ use crate::lang;
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 use std::ops::ControlFlow;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// Whether legacy `§z` formatting codes enable chroma text rendering.
+static CHROMA_LEGACY_ENABLED: AtomicBool = AtomicBool::new(false);
+
+/// Enables or disables legacy `§z` chroma formatting codes.
+pub fn set_chroma_legacy_enabled(enabled: bool) {
+    CHROMA_LEGACY_ENABLED.store(enabled, Ordering::Relaxed);
+}
+
+/// Returns whether legacy `§z` chroma formatting codes are currently enabled.
+pub fn chroma_legacy_enabled() -> bool {
+    CHROMA_LEGACY_ENABLED.load(Ordering::Relaxed)
+}
 
 /// ChatFormatting colours by legacy code index 0..=15.
 pub const COLORS: [(char, &str, u32); 16] = [
@@ -100,6 +114,8 @@ pub struct Style {
     pub underlined: Option<bool>,
     pub strikethrough: Option<bool>,
     pub obfuscated: Option<bool>,
+    /// Animated chroma text rendering (`§z` when enabled, or `TextStyle::chroma`).
+    pub chroma: Option<bool>,
     pub click: Option<ClickEvent>,
     /// Hover text.
     pub hover: Option<std::sync::Arc<Text>>,
@@ -135,6 +151,7 @@ impl Style {
         self.underlined = self.underlined.or(base.underlined);
         self.strikethrough = self.strikethrough.or(base.strikethrough);
         self.obfuscated = self.obfuscated.or(base.obfuscated);
+        self.chroma = self.chroma.or(base.chroma);
         if self.click.is_none() {
             self.click.clone_from(&base.click);
         }
@@ -885,6 +902,12 @@ impl Text {
                     'm' => style.strikethrough = Some(true),
                     'n' => style.underlined = Some(true),
                     'o' => style.italic = Some(true),
+                    'z' if chroma_legacy_enabled() => {
+                        style = Style {
+                            chroma: Some(true),
+                            ..Style::default()
+                        };
+                    }
                     'r' => style = Style::default(),
                     _ => {}
                 }
@@ -1010,7 +1033,7 @@ impl Text {
 }
 
 /// The style fields of a component's JSON.
-const STYLE_KEYS: [&str; 11] = [
+const STYLE_KEYS: [&str; 12] = [
     "color",
     "shadow_color",
     "bold",
@@ -1018,6 +1041,7 @@ const STYLE_KEYS: [&str; 11] = [
     "underlined",
     "strikethrough",
     "obfuscated",
+    "horizon:chroma",
     "click_event",
     "hover_event",
     "insertion",
@@ -1060,6 +1084,7 @@ fn style_json_with(
         ("underlined", style.underlined),
         ("strikethrough", style.strikethrough),
         ("obfuscated", style.obfuscated),
+        ("horizon:chroma", style.chroma),
     ] {
         if let Some(f) = flag {
             out.push((key.to_owned(), f.into()));
@@ -1170,6 +1195,7 @@ pub fn legacy_format(style: &Style, code: char, reset: &Style) -> Style {
             underlined: Some(false),
             strikethrough: Some(false),
             obfuscated: Some(false),
+            chroma: Some(false),
             ..style.clone()
         };
     }
@@ -1180,6 +1206,18 @@ pub fn legacy_format(style: &Style, code: char, reset: &Style) -> Style {
         'm' => s.strikethrough = Some(true),
         'n' => s.underlined = Some(true),
         'o' => s.italic = Some(true),
+        'z' if chroma_legacy_enabled() => {
+            return Style {
+                color: None,
+                chroma: Some(true),
+                bold: Some(false),
+                italic: Some(false),
+                underlined: Some(false),
+                strikethrough: Some(false),
+                obfuscated: Some(false),
+                ..style.clone()
+            };
+        }
         'r' => s = reset.clone(),
         _ => {}
     }

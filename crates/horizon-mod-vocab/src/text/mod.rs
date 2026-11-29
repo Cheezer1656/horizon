@@ -121,6 +121,8 @@ pub struct TextStyle {
     pub strikethrough: Option<bool>,
     /// Obfuscated decoration.
     pub obfuscated: Option<bool>,
+    /// Animated chroma text rendering (`§z` when enabled).
+    pub chroma: Option<bool>,
     /// Action invoked by clicking the component.
     pub click: Option<TextClick>,
     /// Information displayed on hover.
@@ -302,6 +304,7 @@ impl Default for TextStyle {
             underlined: None,
             strikethrough: None,
             obfuscated: None,
+            chroma: None,
             click: None,
             hover: None,
             insertion: None,
@@ -442,6 +445,8 @@ pub struct TextNodeStyle {
     pub strikethrough: Option<bool>,
     /// Obfuscated decoration.
     pub obfuscated: Option<bool>,
+    /// Animated chroma text rendering (`§z` when enabled).
+    pub chroma: Option<bool>,
     /// Action invoked by clicking the component.
     pub click: Option<TextClick>,
     /// Information displayed on hover.
@@ -615,6 +620,7 @@ impl Default for TextNodeStyle {
             underlined: None,
             strikethrough: None,
             obfuscated: None,
+            chroma: None,
             insertion: None,
             font: None,
             click: None,
@@ -649,6 +655,7 @@ impl TextNodeStyle {
             underlined: source.underlined,
             strikethrough: source.strikethrough,
             obfuscated: source.obfuscated,
+            chroma: source.chroma,
             insertion: source.insertion.clone(),
             font: source.font.clone(),
             click: source.click.as_ref().map(clone_click),
@@ -682,6 +689,7 @@ impl TextNodeStyle {
             underlined: self.underlined,
             strikethrough: self.strikethrough,
             obfuscated: self.obfuscated,
+            chroma: self.chroma,
             insertion: self.insertion,
             font: self.font,
             click: self.click,

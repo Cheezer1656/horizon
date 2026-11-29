@@ -13,7 +13,143 @@ use crate::{
     zip::Zip,
 };
 use ab_glyph::{Font as _, ScaleFont as _};
-use std::{cell::RefCell, collections::HashMap, sync::Arc};
+use std::{
+    borrow::Cow,
+    cell::{Cell, RefCell},
+    collections::HashMap,
+    sync::{
+        Arc, OnceLock, RwLock,
+        atomic::{AtomicBool, Ordering},
+    },
+};
+
+/// A client-installed global text replacement rule applied before measurement and drawing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TextReplacementRule {
+    pub from: String,
+    pub to: String,
+    pub case_sensitive: bool,
+}
+
+static HAS_REPLACEMENTS: AtomicBool = AtomicBool::new(false);
+static TEXT_REPLACEMENTS: OnceLock<RwLock<Arc<[TextReplacementRule]>>> = OnceLock::new();
+static TEXT_TRANSFORM_SLOT: OnceLock<(fn() -> bool, fn(&mut Text))> = OnceLock::new();
+
+thread_local! {
+    static IN_TEXT_TRANSFORM: Cell<bool> = const { Cell::new(false) };
+}
+
+fn replacements_store() -> &'static RwLock<Arc<[TextReplacementRule]>> {
+    TEXT_REPLACEMENTS.get_or_init(|| RwLock::new(Arc::from([])))
+}
+
+/// Replaces the active client-side text replacement rules (used by `ClientHost::set_text_replacements`).
+pub fn set_text_replacements(rules: Vec<TextReplacementRule>) {
+    let filtered: Vec<TextReplacementRule> = rules
+        .into_iter()
+        .filter(|r| !r.from.is_empty() && r.from != r.to)
+        .collect();
+    let has = !filtered.is_empty();
+    if let Ok(mut guard) = replacements_store().write() {
+        *guard = Arc::from(filtered);
+    }
+    HAS_REPLACEMENTS.store(has, Ordering::Release);
+}
+
+/// Installs the game's `client_text_transform` dispatch callback once at startup.
+pub fn install_text_transform(has_listener: fn() -> bool, callback: fn(&mut Text)) {
+    let _ = TEXT_TRANSFORM_SLOT.set((has_listener, callback));
+}
+
+fn replace_case_insensitive(haystack: &str, needle: &str, replacement: &str) -> Option<String> {
+    if needle.is_empty() {
+        return None;
+    }
+    let lower_h = haystack.to_lowercase();
+    let lower_n = needle.to_lowercase();
+    if !lower_h.contains(&lower_n) {
+        return None;
+    }
+    // Safe fallback when lowercasing preserves UTF-8 byte boundaries per character.
+    if lower_h.len() != haystack.len() {
+        return Some(lower_h.replace(&lower_n, replacement));
+    }
+    let mut out = String::with_capacity(haystack.len());
+    let mut cursor = 0;
+    while let Some(pos) = lower_h[cursor..].find(&lower_n) {
+        let abs = cursor + pos;
+        out.push_str(&haystack[cursor..abs]);
+        out.push_str(replacement);
+        cursor = abs + lower_n.len();
+    }
+    out.push_str(&haystack[cursor..]);
+    Some(out)
+}
+
+/// Applies active client text replacement rules and `client_text_transform` listeners.
+/// Zero allocation when neither replacement rules nor transform hooks alter the text.
+pub fn apply_text_transforms<'a>(text: &'a Text) -> Cow<'a, Text> {
+    let has_rules = HAS_REPLACEMENTS.load(Ordering::Acquire);
+    let hook = TEXT_TRANSFORM_SLOT
+        .get()
+        .copied()
+        .filter(|(has_listener, _)| has_listener())
+        .map(|(_, callback)| callback);
+    if !has_rules && hook.is_none() {
+        return Cow::Borrowed(text);
+    }
+    if IN_TEXT_TRANSFORM.with(|flag| flag.replace(true)) {
+        return Cow::Borrowed(text);
+    }
+    struct Guard;
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            IN_TEXT_TRANSFORM.with(|flag| flag.set(false));
+        }
+    }
+    let _guard = Guard;
+
+    let mut owned: Option<Text> = None;
+    if has_rules
+        && let Ok(guard) = replacements_store().read()
+        && !guard.is_empty()
+    {
+        let rules = Arc::clone(&guard);
+        drop(guard);
+        let mut changed = false;
+        let mut spans = text.spans.clone();
+        for span in &mut spans {
+            for rule in rules.iter() {
+                if rule.case_sensitive {
+                    if span.text.contains(&rule.from) {
+                        span.text = span.text.replace(&rule.from, &rule.to);
+                        changed = true;
+                    }
+                } else if let Some(replaced) =
+                    replace_case_insensitive(&span.text, &rule.from, &rule.to)
+                {
+                    span.text = replaced;
+                    changed = true;
+                }
+            }
+        }
+        if changed {
+            owned = Some(Text::from_spans(spans).resolve_legacy());
+        }
+    }
+    if let Some(callback) = hook {
+        let mut candidate = owned.take().unwrap_or_else(|| text.clone());
+        let before = candidate.clone();
+        callback(&mut candidate);
+        if candidate != before {
+            owned = Some(candidate);
+        }
+    }
+    match owned {
+        Some(t) => Cow::Owned(t),
+        None => Cow::Borrowed(text),
+    }
+}
 
 /// `FontDescription.DEFAULT`.
 pub const DEFAULT: &str = "minecraft:default";
@@ -1214,7 +1350,8 @@ impl Font {
     /// Font.width of a component: `§` codes in the spans are formatting,
     /// not glyphs. Right-to-left text is measured as it is drawn, shaped.
     pub fn width_text(&self, t: &Text) -> f32 {
-        let t = t.resolved();
+        let transformed = apply_text_transforms(t);
+        let t = transformed.resolved();
         crate::bidi::visual(&t)
             .chars()
             .map(|(c, s)| self.advance(c, s))
@@ -1236,6 +1373,8 @@ impl Font {
     /// `max_width` (never the first visible one) at the last space so far, or
     /// before that character; the `\n` or space at the break is dropped.
     pub fn split_lines(&self, t: &Text, max_width: f32) -> Vec<(Text, bool)> {
+        let transformed = apply_text_transforms(t);
+        let t = transformed.as_ref();
         let max_width = max_width.max(1.0);
         let chars: Vec<(char, &Style)> = t.chars().collect();
         let n = chars.len();
@@ -1282,6 +1421,8 @@ impl Font {
     /// (`§r` back to no style while measuring), and the part a line breaks in
     /// goes on in the style at the break. Lines keep their codes for drawing.
     pub fn split_formatted(&self, t: &Text, max_width: f32) -> Vec<Text> {
+        let transformed = apply_text_transforms(t);
+        let t = transformed.as_ref();
         let max_width = max_width.max(1.0);
         let mut parts: Vec<(Vec<char>, Span)> = t
             .spans
@@ -1376,6 +1517,8 @@ impl Font {
     /// StringSplitter.splitLines: wrap at the last space that fits (or
     /// mid-word when none does); `\n` always breaks. Styles are kept.
     pub fn split(&self, t: &Text, max_width: f32) -> Vec<Text> {
+        let transformed = apply_text_transforms(t);
+        let t = transformed.as_ref();
         let chars: Vec<(char, Style)> = t.chars().map(|(c, s)| (c, s.clone())).collect();
         let mut lines = Vec::new();
         let mut start = 0;

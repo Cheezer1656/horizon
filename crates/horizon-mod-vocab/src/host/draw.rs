@@ -60,6 +60,57 @@ pub trait DrawContext {
     fn sprite(&mut self, name: &str, src: [f32; 4], dst: [f32; 4], tint: Option<u32>) -> bool {
         unimplemented!("DrawContext::sprite")
     }
+    /// Draws a rectangle from a per-mod runtime texture allocated via
+    /// `ClientHost::allocate_mod_texture`. `src` is `[x, y, w, h]` in texels, `dst` is
+    /// `[x, y, w, h]` in GUI pixels, tinted by `tint` (`0xAARRGGBB`) when present.
+    fn mod_texture(
+        &mut self,
+        texture: ModTextureRef,
+        src: [f32; 4],
+        dst: [f32; 4],
+        tint: Option<u32>,
+    ) -> bool {
+        unimplemented!("DrawContext::mod_texture")
+    }
+    /// Draws a rectangle in GUI pixels using a 2D `GuiRenderPipeline` with a 64-byte
+    /// `[f32; 16]` uniform block (`params: array<vec4<f32>, 4>` in WGSL). `uv` is
+    /// `[u0, v0, u1, v1]`, `argb` is the tint color, respecting active `push_clip` rects.
+    fn pipeline_rect(
+        &mut self,
+        pipeline: GuiPipelineRef,
+        rect: [f32; 4],
+        uv: [f32; 4],
+        argb: u32,
+        uniforms: [f32; 16],
+    ) -> Result<(), RenderPipelineError> {
+        unimplemented!("DrawContext::pipeline_rect")
+    }
+    /// Draws a rectangle using a textured 2D `GuiRenderPipeline` sampling a per-mod runtime
+    /// texture allocated via `ClientHost::allocate_mod_texture`.
+    fn pipeline_textured_rect(
+        &mut self,
+        pipeline: GuiPipelineRef,
+        texture: ModTextureRef,
+        rect: [f32; 4],
+        uv: [f32; 4],
+        argb: u32,
+        uniforms: [f32; 16],
+    ) -> Result<(), RenderPipelineError> {
+        unimplemented!("DrawContext::pipeline_textured_rect")
+    }
+    /// Draws a rectangle using a textured 2D `GuiRenderPipeline` sampling an atlas GUI sprite
+    /// (`name`) with `uv` in `[0, 1]` relative to that sprite's atlas rectangle.
+    fn pipeline_sprite_rect(
+        &mut self,
+        pipeline: GuiPipelineRef,
+        sprite: &str,
+        rect: [f32; 4],
+        uv: [f32; 4],
+        argb: u32,
+        uniforms: [f32; 16],
+    ) -> Result<(), RenderPipelineError> {
+        unimplemented!("DrawContext::pipeline_sprite_rect")
+    }
     /// Item `item`'s icon (`mymod:machine`) with its top left at `at`,
     /// `size` GUI pixels square (16 in a slot); false for an unknown item.
     fn item(&mut self, item: ItemKey, at: [f32; 2], size: f32) -> bool {

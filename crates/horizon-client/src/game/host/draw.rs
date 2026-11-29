@@ -48,6 +48,65 @@ impl DrawContext for GameDrawContext<'_, '_> {
         self.game
             .native_sprite(&mut *self.surface, name, src, dst, tint)
     }
+    fn mod_texture(
+        &mut self,
+        texture: ModTextureRef,
+        src: [f32; 4],
+        dst: [f32; 4],
+        tint: Option<u32>,
+    ) -> bool {
+        self.game
+            .native_mod_texture(&mut *self.surface, texture, src, dst, tint)
+    }
+    fn pipeline_rect(
+        &mut self,
+        pipeline: GuiPipelineRef,
+        rect: [f32; 4],
+        uv: [f32; 4],
+        argb: u32,
+        uniforms: [f32; 16],
+    ) -> Result<(), RenderPipelineError> {
+        self.game
+            .native_pipeline_rect(&mut *self.surface, pipeline, rect, uv, argb, uniforms)
+    }
+    fn pipeline_textured_rect(
+        &mut self,
+        pipeline: GuiPipelineRef,
+        texture: ModTextureRef,
+        rect: [f32; 4],
+        uv: [f32; 4],
+        argb: u32,
+        uniforms: [f32; 16],
+    ) -> Result<(), RenderPipelineError> {
+        self.game.native_pipeline_textured_rect(
+            &mut *self.surface,
+            pipeline,
+            texture,
+            rect,
+            uv,
+            argb,
+            uniforms,
+        )
+    }
+    fn pipeline_sprite_rect(
+        &mut self,
+        pipeline: GuiPipelineRef,
+        sprite: &str,
+        rect: [f32; 4],
+        uv: [f32; 4],
+        argb: u32,
+        uniforms: [f32; 16],
+    ) -> Result<(), RenderPipelineError> {
+        self.game.native_pipeline_sprite_rect(
+            &mut *self.surface,
+            pipeline,
+            sprite,
+            rect,
+            uv,
+            argb,
+            uniforms,
+        )
+    }
     fn item(&mut self, item: ItemKey, at: [f32; 2], size: f32) -> bool {
         let Some(item) = mod_api::__private::item_key_id(item) else {
             return false;

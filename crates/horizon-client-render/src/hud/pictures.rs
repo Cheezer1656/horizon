@@ -14,6 +14,42 @@ pub struct Picture {
     pub(super) flags: TextureFlags,
 }
 
+static NEXT_PICTURE_ID: AtomicU64 = AtomicU64::new(1);
+
+impl Picture {
+    /// Creates an on-demand runtime RGBA8 picture with a unique monotonic id for GPU caching.
+    pub fn from_rgba(
+        width: u32,
+        height: u32,
+        pixels: Vec<u8>,
+        linear: bool,
+        clamp: bool,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            id: NEXT_PICTURE_ID.fetch_add(1, Ordering::Relaxed),
+            width,
+            height,
+            pixels,
+            flags: TextureFlags {
+                blur: linear,
+                clamp,
+            },
+        })
+    }
+
+    pub fn id(&self) -> u64 {
+        self.id
+    }
+
+    pub fn width(&self) -> u32 {
+        self.width
+    }
+
+    pub fn height(&self) -> u32 {
+        self.height
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Cache {
     roots: Vec<crate::resource_source::ResourceSource>,
@@ -52,9 +88,8 @@ impl Cache {
                 Some((image, flags))
             })
             .map(|((width, height, pixels), flags)| {
-                static NEXT: AtomicU64 = AtomicU64::new(1);
                 Arc::new(Picture {
-                    id: NEXT.fetch_add(1, Ordering::Relaxed),
+                    id: NEXT_PICTURE_ID.fetch_add(1, Ordering::Relaxed),
                     width,
                     height,
                     pixels,
@@ -93,6 +128,36 @@ impl HudBatch {
                 v0: 0.0,
                 u1: 1.0,
                 v1: 1.0,
+                w: picture.width,
+                h: picture.height,
+            },
+            tint,
+        );
+        self.blend_since(start, Blend::Picture(picture.id));
+        if !self.pictures.iter().any(|p| p.id == picture.id) {
+            self.pictures.push(picture);
+        }
+    }
+
+    /// Draw a sub-rectangle `src` (`[x, y, w, h]` texels) of a runtime `Picture` into `dst`
+    /// (`[x, y, w, h]` GUI pixels), multiplied by `tint`.
+    pub fn picture_arc(&mut self, picture: Arc<Picture>, src: [f32; 4], dst: [f32; 4], tint: u32) {
+        let (pw, ph) = (picture.width.max(1) as f32, picture.height.max(1) as f32);
+        let u0 = src[0] / pw;
+        let v0 = src[1] / ph;
+        let u1 = (src[0] + src[2]) / pw;
+        let v1 = (src[1] + src[3]) / ph;
+        let start = self.vertices.len();
+        self.rect_uv(
+            dst[0],
+            dst[1],
+            dst[2],
+            dst[3],
+            Rect {
+                u0,
+                v0,
+                u1,
+                v1,
                 w: picture.width,
                 h: picture.height,
             },

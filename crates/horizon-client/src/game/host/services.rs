@@ -192,6 +192,13 @@ impl RenderAssets for Game<'_> {
         );
         self.pack.render.render_pipeline(id)
     }
+    fn gui_render_pipeline(&self, id: &Identifier) -> Result<GuiPipelineRef, RenderPipelineError> {
+        mod_api::__private::check_access(
+            "gui_render_pipeline",
+            mod_api::__private::LoadAccess::PublishedResources,
+        );
+        self.pack.render.gui_render_pipeline(id)
+    }
     fn animation(&self, id: &Identifier) -> Option<AnimationHolder> {
         mod_api::__private::check_access(
             "animation",

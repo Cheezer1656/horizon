@@ -407,6 +407,17 @@ pub trait RenderAssets {
     }
     /// Side: client.
     /// Published asset/data read: available in Setup, Reloading and World.
+    /// Resolve a 2D GUI pipeline registered in `register_gui_render_pipelines` once in
+    /// `client_setup` and again in `client_resources_reloaded`.
+    fn gui_render_pipeline(&self, id: &Identifier) -> Result<GuiPipelineRef, RenderPipelineError> {
+        crate::world::phase::unprovided(
+            "RenderAssets::gui_render_pipeline",
+            "gui_render_pipeline",
+            crate::world::phase::LoadAccess::PublishedResources,
+        )
+    }
+    /// Side: client.
+    /// Published asset/data read: available in Setup, Reloading and World.
     /// The keyframe animation `id`, from `assets/<namespace>/neoforge/animations/entity/<path>.json`
     /// in the mod's or a pack's resources (NeoForge's `Model.getAnimation`), as the latest resource
     /// load read it; `None` when no file gives it or the file failed to load. Get and

@@ -944,6 +944,8 @@ struct Game<'a> {
     /// The title and menu bundle (GUI atlas, font and panorama).
     gui: UiResources,
     instance_groups: std::cell::RefCell<native_instance_groups::InstanceGroupStorage>,
+    mod_textures: native_gui_shaders::ModTexturePool,
+    chroma_text_style: mod_api::ChromaTextStyle,
     standalone_geometry: native_block_entity_draw::StandaloneGeometry,
     /// `FogRenderer`'s evolving state.
     fog: horizon_client::fog::FogState,
@@ -4784,6 +4786,7 @@ impl Game<'_> {
         batch.game_time = ((self.world.game_time.rem_euclid(24000)) as f32
             + self.clock.fraction() as f32)
             / 24000.0;
+        self.sync_hud_chroma_uniform(&mut batch);
         let (w, h) = (batch.width, batch.height);
         // HDR calibration ends when its page does, whatever moved the screen
         // off Options (a death screen opened by a server, say).
@@ -10676,6 +10679,8 @@ impl<'a> Game<'a> {
             pack,
             gui,
             instance_groups: Default::default(),
+            mod_textures: Default::default(),
+            chroma_text_style: Default::default(),
             standalone_geometry,
             fog: Default::default(),
             screen_fx: Default::default(),

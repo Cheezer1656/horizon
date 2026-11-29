@@ -162,3 +162,34 @@ naming `RenderPipeline::textured`.
 
 A pipeline cannot take values of its own from the mod, sample more than one texture, or replace the
 vertex stage.
+
+## 2D GUI render pipelines
+
+For HUD and screen drawing, register a `GuiRenderPipeline` in `register_gui_render_pipelines`
+(fragment shader at `assets/<namespace>/shaders/gui/<path>.wgsl`), resolve its `GuiPipelineRef`
+via `host.render_assets().gui_render_pipeline(&id)`, and draw through `DrawContext`:
+
+- `draw.pipeline_rect(pipeline, rect, uv, argb, uniforms)` — untextured 2D shader rect.
+- `draw.pipeline_textured_rect(pipeline, texture, rect, uv, argb, uniforms)` — samples a per-mod runtime texture (`ClientHost::allocate_mod_texture`).
+- `draw.pipeline_sprite_rect(pipeline, sprite, rect, uv, argb, uniforms)` — samples a GUI atlas sprite.
+
+Each call passes up to 16 `f32` uniform values (`params: array<vec4<f32>, 4>` in WGSL) alongside
+`gui_texture(uv)` and `gui_texture_linear(uv)` helpers in linear light, honoring active `push_clip`
+scissor regions and HDR compositing.
+
+## Per-mod runtime textures
+
+Allocate isolated runtime RGBA8 textures with `ClientHost::allocate_mod_texture(width, height, rgba)`,
+update them in place with `update_mod_texture`, release them with `free_mod_texture`, and draw them
+with `DrawContext::mod_texture` or `DrawContext::pipeline_textured_rect`. Each mod has its own
+isolated budget of up to 16 live textures, 4 MiB total RGBA pixel bytes, and 1024 × 1024 per texture.
+
+## Chroma text, global text transforms, and post-HUD render hook
+
+- Call `ClientHost::set_chroma_text_style(ChromaTextStyle)` to enable and configure animated
+  `§z` / `TextStyle::chroma` rendering across all GUI text.
+- Call `ClientHost::set_text_replacements(&[ClientTextReplacement])` for fast zero-hook string
+  substitutions, or listen to `client_text_transform` for custom styled text rewriting during font
+  measurement, line wrapping, and drawing.
+- Subscribe to `hud_drawn` (`horizon_mod_render`) to run custom post-HUD `wgpu` rendering on the
+  final HUD color attachment before HDR composite.

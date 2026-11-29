@@ -104,6 +104,7 @@ fn fixture() -> (Scratch, Assets, RenderAssets, MeshTables, Biomes) {
         fusion: Default::default(),
         mod_animations: Default::default(),
         mod_pipelines: Default::default(),
+        gui_pipelines: Default::default(),
         generation: 1,
     };
     let assets = Assets {

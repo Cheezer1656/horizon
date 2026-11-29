@@ -8,7 +8,8 @@ mod generated {
     include!(concat!(env!("OUT_DIR"), "/native_render_generated.rs"));
 }
 pub use generated::{
-    HandDrawnEvent, RenderNeedsEvent, WorldDrawnEvent, WorldViewDrawnEvent, WorldViewsEvent,
+    HandDrawnEvent, HudDrawnEvent, RenderNeedsEvent, WorldDrawnEvent, WorldViewDrawnEvent,
+    WorldViewsEvent,
 };
 pub use wgpu;
 
@@ -29,6 +30,11 @@ pub fn world_drawn_hooked() -> bool {
 /// Whether a mixin replaced the raw hand draw function.
 pub fn hand_drawn_hooked() -> bool {
     replaced!(hand_drawn)
+}
+
+/// Whether a mixin replaced the raw HUD draw function.
+pub fn hud_drawn_hooked() -> bool {
+    replaced!(hud_drawn)
 }
 
 /// What a mod can draw with once the world is drawn: after the sky, terrain, entities,
@@ -144,12 +150,34 @@ pub fn world_drawn(world: &mut WorldDrawn<'_>) {
     let _ = world;
 }
 
+/// What a mod can draw with once the HUD and open screens are drawn ([`hud_drawn`]),
+/// before HDR HUD compositing onto the frame.
+#[non_exhaustive]
+pub struct HudDrawn<'a> {
+    pub device: &'a wgpu::Device,
+    pub queue: &'a wgpu::Queue,
+    pub encoder: &'a mut wgpu::CommandEncoder,
+    pub color: &'a wgpu::Texture,
+    pub color_view: &'a wgpu::TextureView,
+    pub color_format: wgpu::TextureFormat,
+    pub size: [u32; 2],
+    pub gui_scale: f32,
+    pub atlas: Option<&'a wgpu::Texture>,
+}
+
 /// The first-person hand is drawn (see [`HandDrawn`]), on every frame [`world_drawn`]
 /// runs, with no hand too.
 #[inline(never)]
 #[horizon_mod_api_macros::replaceable]
 pub fn hand_drawn(hand: &mut HandDrawn<'_>) {
     let _ = hand;
+}
+
+/// The HUD and open screens are drawn (see [`HudDrawn`]).
+#[inline(never)]
+#[horizon_mod_api_macros::replaceable]
+pub fn hud_drawn(hud: &mut HudDrawn<'_>) {
+    let _ = hud;
 }
 
 /// Asked as a frame is built and drawn: set what your mod needs.
@@ -422,6 +450,19 @@ pub fn install() {
                 quad_indices: v.quad_indices,
             })
         },
+        hud_drawn: |v| {
+            hud_drawn(&mut HudDrawn {
+                device: v.device,
+                queue: v.queue,
+                encoder: &mut *v.encoder,
+                color: v.color,
+                color_view: v.color_view,
+                color_format: v.color_format,
+                size: v.size,
+                gui_scale: v.gui_scale,
+                atlas: v.atlas,
+            })
+        },
         render_needs: |v| {
             let mut needs = RenderNeeds {
                 entity_spans: v.entity_spans,
@@ -452,5 +493,6 @@ pub fn install() {
         },
         world_drawn_hooked,
         hand_drawn_hooked,
+        hud_drawn_hooked,
     });
 }

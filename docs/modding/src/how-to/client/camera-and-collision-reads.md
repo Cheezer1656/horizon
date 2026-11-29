@@ -168,6 +168,12 @@ These read the local player as the client sees it. They take no mod-controlled n
   `ClientTeamInfo` (`name`, `display_name`, `prefix`, `suffix`, `color` as `0xRRGGBB`,
   `members`) for `player_name`. Both return `None` outside a logged-in client world;
   `Hooks::client_scoreboard_updated` fires after remote scoreboard packets update the board.
+- `ClientHost::client_session().client_titles()` reads the active HUD title, subtitle, animation
+  timings (`remaining_ticks`, `fade_in`, `stay`, `fade_out`) and action-bar `overlay`
+  (`overlay_remaining_ticks`, `overlay_animated`), returning `None` outside a logged-in client
+  world. `Hooks::client_action_bar_received` intercepts both `SetActionBarText` and overlay
+  `SystemChat` packets (editable/cancellable), and `Hooks::client_title_received` intercepts
+  `SetTitleText`, `SetSubtitleText`, `SetTitlesAnimation` and `ClearTitles`.
 - `ClientHost::local_item_use()` is the item in use: `ItemUse { hand, ticks_used, ticks_remaining }`
   (`isUsingItem`, `getUsedItemHand`, `getTicksUsingItem`, `getUseItemRemainingTicks`).
   `ticks_used + ticks_remaining` is the use duration. It is `None` when no item is in use or no world

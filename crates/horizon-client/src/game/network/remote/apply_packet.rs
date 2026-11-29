@@ -1632,6 +1632,9 @@ impl Game<'_> {
                     return Ok(());
                 }
                 if p.overlay {
+                    if !self.action_bar_received(true, &mut text) {
+                        return Ok(());
+                    }
                     self.say_system_queued(&text);
                     self.titles.set_overlay(text, false);
                 } else if self.add_chat_line(text.clone(), horizon_client::chat::ChatSource::Server)
@@ -2039,19 +2042,52 @@ impl Game<'_> {
             // ClientPacketListener.setActionBarText, setTitleText,
             // setSubtitleText, setTitlesAnimation and handleTitlesClear.
             C::BossEvent(p) => self.apply_boss_event(&p),
-            C::SetActionBarText(p) => self.titles.set_overlay(remote_text(&p.text), false),
-            C::SetTitleText(p) => self.titles.set_title(remote_text(&p.text)),
-            C::SetSubtitleText(p) => self.titles.set_subtitle(remote_text(&p.text)),
-            C::SetTitlesAnimation(p) => self.titles.set_times(p.fade_in, p.stay, p.fade_out),
+            C::SetActionBarText(p) => {
+                let mut text = remote_text(&p.text);
+                if self.action_bar_received(false, &mut text) {
+                    self.titles.set_overlay(text, false);
+                }
+            }
+            C::SetTitleText(p) => {
+                let mut text = remote_text(&p.text);
+                if self.title_received(mod_api::ClientTitleKind::Title, Some(&mut text)) {
+                    self.titles.set_title(text);
+                }
+            }
+            C::SetSubtitleText(p) => {
+                let mut text = remote_text(&p.text);
+                if self.title_received(mod_api::ClientTitleKind::Subtitle, Some(&mut text)) {
+                    self.titles.set_subtitle(text);
+                }
+            }
+            C::SetTitlesAnimation(p) => {
+                if self.title_received(
+                    mod_api::ClientTitleKind::Times {
+                        fade_in: p.fade_in,
+                        stay: p.stay,
+                        fade_out: p.fade_out,
+                    },
+                    None,
+                ) {
+                    self.titles.set_times(p.fade_in, p.stay, p.fade_out);
+                }
+            }
             // ClientCommonPacketListenerImpl.handleShowDialog / handleClearDialog.
             C::ShowDialog(p) => self.show_play_dialog(&p.dialog),
             C::ClearDialog(_) => self.clear_dialog(),
             // ClientPacketListener.handleLowDiskSpaceWarning.
             C::LowDiskSpaceWarning(_) => horizon_client::chunk_io::report_low_disk_space(),
             C::ClearTitles(p) => {
-                self.titles.clear();
-                if p.value {
-                    self.titles.reset_times();
+                if self.title_received(
+                    mod_api::ClientTitleKind::Clear {
+                        reset_times: p.value,
+                    },
+                    None,
+                ) {
+                    self.titles.clear();
+                    if p.value {
+                        self.titles.reset_times();
+                    }
                 }
             }
             _ => {}

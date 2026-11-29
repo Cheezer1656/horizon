@@ -138,6 +138,16 @@ pub trait ClientSession {
         )
     }
     /// Side: client.
+    /// The active HUD title, subtitle, animation timings and action-bar overlay on this client.
+    /// None outside a logged-in client world. Sends nothing.
+    fn client_titles(&self) -> Option<ClientTitles> {
+        crate::world::phase::unprovided(
+            "ClientSession::client_titles",
+            "client_titles",
+            crate::world::phase::LoadAccess::ClientSetup,
+        )
+    }
+    /// Side: client.
     /// Existing local frame counters; None outside a logged-in client world.
     /// This read collects no history and sends nothing anywhere.
     fn client_frame_stats(&self) -> Option<ClientFrameStats> {

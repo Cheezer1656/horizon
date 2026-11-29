@@ -87,6 +87,13 @@ impl Game<'_> {
         Some(scoreboard_team(team))
     }
 
+    /// The active HUD title, subtitle, animation times and action-bar overlay
+    /// ([`client_titles`]); None outside a logged-in client world.
+    pub(super) fn native_client_titles(&self) -> Option<mod_api::ClientTitles> {
+        self.native_session()?;
+        Some(client_titles(&self.titles))
+    }
+
     /// The local player's item use (`isUsingItem`, `getUsedItemHand`, `getTicksUsingItem`,
     /// `getUseItemRemainingTicks`); None when no item is in use or outside a logged-in client
     /// world.
@@ -301,6 +308,37 @@ fn scoreboard_team(team: &horizon_client::scoreboard::Team) -> mod_api::ClientTe
         text(&comp_text(&team.suffix)),
         color,
         members,
+    )
+}
+
+/// Active title, subtitle and action-bar overlay state from `hud_overlays::Titles`.
+fn client_titles(titles: &horizon_client::hud_overlays::Titles) -> mod_api::ClientTitles {
+    use super::api_values::TryIntoApi;
+    let text = |text: &horizon_client::text::Text| {
+        text.try_into_api()
+            .unwrap_or_else(|_| mod_api::Text::literal(text.plain()))
+    };
+    let active_title = titles.time > 0;
+    let active_overlay = titles.overlay_time > 0;
+    mod_api::ClientTitles::new(
+        active_title
+            .then_some(titles.title.as_ref())
+            .flatten()
+            .map(text),
+        active_title
+            .then_some(titles.subtitle.as_ref())
+            .flatten()
+            .map(text),
+        titles.time,
+        titles.fade_in,
+        titles.stay,
+        titles.fade_out,
+        active_overlay
+            .then_some(titles.overlay.as_ref())
+            .flatten()
+            .map(text),
+        titles.overlay_time,
+        titles.overlay_animated,
     )
 }
 
@@ -681,6 +719,17 @@ pub(super) mod tests {
         });
     }
 
+    fn plain(text: &mod_api::Text) -> String {
+        let own = match &text.content {
+            mod_api::text::TextContent::Literal(words) => words.as_str(),
+            _ => "",
+        };
+        text.children
+            .iter()
+            .map(plain)
+            .fold(own.to_owned(), |all, c| all + &c)
+    }
+
     /// The sidebar snapshot and team snapshot match vanilla's `SCORE_DISPLAY_ORDER`,
     /// `#`-hidden filter, 15-entry cap, team formatting and number formats.
     #[test]
@@ -718,16 +767,6 @@ pub(super) mod tests {
             }
         }
 
-        fn plain(text: &mod_api::Text) -> String {
-            let own = match &text.content {
-                mod_api::text::TextContent::Literal(words) => words.as_str(),
-                _ => "",
-            };
-            text.children
-                .iter()
-                .map(plain)
-                .fold(own.to_owned(), |all, c| all + &c)
-        }
         let objective = board.objective("sb").unwrap();
         let snap = scoreboard_sidebar(&board, objective);
         assert_eq!(snap.name, "sb");
@@ -761,5 +800,51 @@ pub(super) mod tests {
         assert_eq!(plain(&team_snap.suffix), "1,234");
         assert_eq!(team_snap.color, Some(0xFFAA00));
         assert_eq!(team_snap.members, vec!["a_holder"]);
+    }
+
+    /// `client_titles` mirrors `hud_overlays::Titles` including active timer gating and resets.
+    #[test]
+    fn the_titles_snapshot_reads_active_title_subtitle_and_overlay() {
+        use horizon_client::{hud_overlays::Titles, text::Text as EngineText};
+        let mut titles = Titles::default();
+        let empty = client_titles(&titles);
+        assert_eq!(empty.title, None);
+        assert_eq!(empty.subtitle, None);
+        assert_eq!(empty.overlay, None);
+        assert_eq!((empty.fade_in, empty.stay, empty.fade_out), (10, 70, 20));
+
+        titles.set_times(4, 30, 6);
+        titles.set_title(EngineText::literal("Boss Spawned"));
+        titles.set_subtitle(EngineText::literal("Watch out"));
+        titles.set_overlay(EngineText::literal("1,234/1,234❤"), true);
+        let active = client_titles(&titles);
+        assert_eq!(
+            active.title.as_ref().map(plain).as_deref(),
+            Some("Boss Spawned")
+        );
+        assert_eq!(
+            active.subtitle.as_ref().map(plain).as_deref(),
+            Some("Watch out")
+        );
+        assert_eq!(active.remaining_ticks, 40);
+        assert_eq!((active.fade_in, active.stay, active.fade_out), (4, 30, 6));
+        assert_eq!(
+            active.overlay.as_ref().map(plain).as_deref(),
+            Some("1,234/1,234❤")
+        );
+        assert_eq!(active.overlay_remaining_ticks, 60);
+        assert!(active.overlay_animated);
+
+        // Once the overlay timer expires, `overlay` reports None even if cached text lingered.
+        titles.overlay_time = 0;
+        assert_eq!(client_titles(&titles).overlay, None);
+
+        titles.clear();
+        titles.reset_times();
+        let cleared = client_titles(&titles);
+        assert_eq!(cleared.title, None);
+        assert_eq!(cleared.subtitle, None);
+        assert_eq!(cleared.remaining_ticks, 0);
+        assert_eq!((cleared.fade_in, cleared.stay, cleared.fade_out), (10, 70, 20));
     }
 }

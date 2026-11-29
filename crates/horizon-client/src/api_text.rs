@@ -455,6 +455,7 @@ fn reserved(key: &str) -> bool {
         "underlined",
         "strikethrough",
         "obfuscated",
+        "horizon:chroma",
         "font",
         "insertion",
         "click_event",
@@ -627,6 +628,7 @@ fn captured_style(node: &Node<'_>) -> Result<TextStyle, Error> {
             style.underlined = s.underlined;
             style.strikethrough = s.strikethrough;
             style.obfuscated = s.obfuscated;
+            style.chroma = s.chroma;
             style.font = s.font.clone();
             style.insertion = s.insertion.clone();
             style.click = s.click.clone().map(native_click).transpose()?.flatten();
@@ -642,6 +644,7 @@ fn captured_style(node: &Node<'_>) -> Result<TextStyle, Error> {
             style.underlined = component::style_flag(fields.get("underlined"));
             style.strikethrough = component::style_flag(fields.get("strikethrough"));
             style.obfuscated = component::style_flag(fields.get("obfuscated"));
+            style.chroma = component::style_flag(fields.get("horizon:chroma"));
             style.font = fields
                 .get("font")
                 .and_then(Value::as_str)
@@ -1136,6 +1139,7 @@ fn emitted_style<'a>(
         ("underlined", style.underlined.map(Value::Bool)),
         ("strikethrough", style.strikethrough.map(Value::Bool)),
         ("obfuscated", style.obfuscated.map(Value::Bool)),
+        ("horizon:chroma", style.chroma.map(Value::Bool)),
         ("font", style.font.clone().map(Value::String)),
         ("insertion", style.insertion.clone().map(Value::String)),
     ] {

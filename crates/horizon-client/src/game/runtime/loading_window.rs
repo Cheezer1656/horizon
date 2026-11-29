@@ -119,6 +119,9 @@ pub(super) fn build_renderer(
         let r = atlas.sprites.get(name)?;
         Some([r.u0, r.v0, r.u1, r.v1])
     })?;
+    renderer
+        .hud
+        .build_gui_pipelines(&renderer.device, &pack.render.gui_pipelines)?;
     Ok(renderer)
 }
 

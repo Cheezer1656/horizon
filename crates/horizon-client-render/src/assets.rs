@@ -107,6 +107,8 @@ pub struct RenderAssets {
     pub mod_animations: crate::mod_animations::Animations,
     /// The mods' registered render pipelines as this load built them.
     pub mod_pipelines: crate::mod_pipelines::Pipelines,
+    /// The mods' registered 2D GUI render pipelines as this load built them.
+    pub gui_pipelines: crate::gui_pipelines::GuiPipelines,
     /// Counts up on every successful resource load, including model-only changes.
     /// Only publishing this store invalidates the previous store's model handles and sprites.
     pub generation: u64,
@@ -135,6 +137,14 @@ impl RenderAssets {
         id: &mod_api::Identifier,
     ) -> std::result::Result<mod_api::RenderPipelineRef, mod_api::RenderPipelineError> {
         self.mod_pipelines.resolve(id)
+    }
+
+    /// The handle of the registered 2D GUI render pipeline `id` in this published store.
+    pub fn gui_render_pipeline(
+        &self,
+        id: &mod_api::Identifier,
+    ) -> std::result::Result<mod_api::GuiPipelineRef, mod_api::RenderPipelineError> {
+        self.gui_pipelines.resolve(id)
     }
 
     /// Validate a handle once at consumption, before appending any geometry.
@@ -503,6 +513,7 @@ impl RenderAssets {
             mod_animations: crate::mod_animations::Animations::load(root.source()),
             // A required pipeline that doesn't build fails the load: nothing of it is published.
             mod_pipelines: crate::mod_pipelines::Pipelines::load(root.source(), generation)?,
+            gui_pipelines: crate::gui_pipelines::GuiPipelines::load(root.source(), generation)?,
             generation,
         })
     }

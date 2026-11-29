@@ -1,0 +1,11 @@
+[hooks.register_gui_render_pipelines]
+version = 1
+summary = "Client startup registration of 2D GUI WGSL fragment pipelines with 64-byte uniform blocks."
+
+[hooks.client_text_transform]
+version = 1
+summary = "Global client text transform hook before font measurement, splitting, and drawing."
+
+[hooks.hud_drawn]
+version = 1
+summary = "Native post-HUD render slot in horizon-mod-render before HDR compositing."

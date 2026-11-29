@@ -577,7 +577,14 @@ pub(super) fn register_client_presentations(role: ExecutionRole) {
     register_dimension_transition_screens(role);
     register_entity_spectator_shaders(role);
     register_render_pipelines(role);
+    register_gui_render_pipelines(role);
     register_entity_renderers(role);
+    if role.is_client() {
+        horizon_client_render::font::install_text_transform(
+            || mod_api::__private::listened(mod_api::HookId::ClientTextTransform),
+            Game::native_client_text_transform,
+        );
+    }
 }
 
 /// Resolve client dimension-transition registrations once, before the first level opens.
@@ -618,6 +625,16 @@ pub(super) fn register_render_pipelines(role: ExecutionRole) {
     let mut pipelines = Vec::new();
     Game::native_register_render_pipelines(&RegistrationContext::new(), &mut pipelines);
     horizon_client_render::mod_pipelines::register(pipelines);
+}
+
+/// Keep the mods' 2D GUI render pipeline registrations once at startup, before resources load.
+pub(super) fn register_gui_render_pipelines(role: ExecutionRole) {
+    if !role.is_client() {
+        return;
+    }
+    let mut pipelines = Vec::new();
+    Game::native_register_gui_render_pipelines(&RegistrationContext::new(), &mut pipelines);
+    horizon_client_render::gui_pipelines::register(pipelines);
 }
 
 /// The native mods' meshing registrations, kept once at start, before resources load: colour

@@ -173,6 +173,7 @@ fn object_style<'a>(
     style.underlined = style_flag(o.get("underlined"));
     style.strikethrough = style_flag(o.get("strikethrough"));
     style.obfuscated = style_flag(o.get("obfuscated"));
+    style.chroma = style_flag(o.get("horizon:chroma"));
     style.font = o.get("font").and_then(crate::text::font_id);
     // ClickEvent.CODEC: the actions a chat line acts on here. A component
     // from a server never opens a file.

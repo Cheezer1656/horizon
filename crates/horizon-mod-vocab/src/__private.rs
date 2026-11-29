@@ -250,6 +250,16 @@ pub mod built {
         crate::RenderPipelineRef::from_parts(generation, slot)
             .expect("published pipeline generation")
     }
+    /// Wrap a slot in the 2D GUI pipeline set's published generation.
+    pub fn gui_pipeline_ref(generation: u64, slot: u32) -> crate::GuiPipelineRef {
+        crate::GuiPipelineRef::from_parts(generation, slot)
+            .expect("published gui pipeline generation")
+    }
+    /// Wrap a slot in the per-mod runtime texture pool.
+    pub fn mod_texture_ref(generation: u64, slot: u32) -> crate::ModTextureRef {
+        crate::ModTextureRef::from_parts(generation, slot)
+            .expect("published mod texture generation")
+    }
 }
 
 /// What the game reads of handles and calls on the API's own types.
@@ -355,6 +365,26 @@ pub mod game {
     }
 
     impl Fields for RenderPipelineRef {
+        type Fields<'a> = ModelRefFields;
+        fn fields(&self) -> ModelRefFields {
+            ModelRefFields {
+                generation: self.0,
+                slot: self.1,
+            }
+        }
+    }
+
+    impl Fields for GuiPipelineRef {
+        type Fields<'a> = ModelRefFields;
+        fn fields(&self) -> ModelRefFields {
+            ModelRefFields {
+                generation: self.0,
+                slot: self.1,
+            }
+        }
+    }
+
+    impl Fields for ModTextureRef {
         type Fields<'a> = ModelRefFields;
         fn fields(&self) -> ModelRefFields {
             ModelRefFields {

@@ -46,6 +46,17 @@ pub struct HandDrawn<'a> {
     pub atlas: Option<&'a wgpu::Texture>,
     pub quad_indices: &'a wgpu::Buffer,
 }
+pub struct HudDrawn<'a> {
+    pub device: &'a wgpu::Device,
+    pub queue: &'a wgpu::Queue,
+    pub encoder: &'a mut wgpu::CommandEncoder,
+    pub color: &'a wgpu::Texture,
+    pub color_view: &'a wgpu::TextureView,
+    pub color_format: wgpu::TextureFormat,
+    pub size: [u32; 2],
+    pub gui_scale: f32,
+    pub atlas: Option<&'a wgpu::Texture>,
+}
 #[derive(Default)]
 pub struct RenderNeeds {
     pub entity_spans: bool,
@@ -58,9 +69,11 @@ pub struct Slots {
     pub world_view_drawn: for<'a> fn(&mut WorldViewDrawn<'a>),
     pub world_drawn: for<'a> fn(&mut WorldDrawn<'a>),
     pub hand_drawn: for<'a> fn(&mut HandDrawn<'a>),
+    pub hud_drawn: for<'a> fn(&mut HudDrawn<'a>),
     pub render_needs: fn(&mut RenderNeeds),
     pub world_drawn_hooked: fn() -> bool,
     pub hand_drawn_hooked: fn() -> bool,
+    pub hud_drawn_hooked: fn() -> bool,
 }
 static SLOTS: OnceLock<Slots> = OnceLock::new();
 pub fn install(slots: Slots) {
@@ -76,6 +89,11 @@ pub fn hand_drawn(hand: &mut HandDrawn<'_>) {
         (s.hand_drawn)(hand);
     }
 }
+pub fn hud_drawn(hud: &mut HudDrawn<'_>) {
+    if let Some(s) = SLOTS.get() {
+        (s.hud_drawn)(hud);
+    }
+}
 pub fn needs() -> RenderNeeds {
     let mut n = RenderNeeds::default();
     if let Some(s) = SLOTS.get() {
@@ -88,6 +106,9 @@ pub fn world_drawn_hooked() -> bool {
 }
 pub fn hand_drawn_hooked() -> bool {
     SLOTS.get().is_some_and(|s| (s.hand_drawn_hooked)())
+}
+pub fn hud_drawn_hooked() -> bool {
+    SLOTS.get().is_some_and(|s| (s.hud_drawn_hooked)())
 }
 
 /// Gather the provider's requested views, each taken or refused as it is pushed.

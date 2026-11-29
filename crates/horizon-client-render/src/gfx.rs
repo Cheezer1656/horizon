@@ -12758,6 +12758,29 @@ impl Renderer {
             blur_at..frame.hud.vertices.len() as u32,
             timing.as_mut(),
         );
+        if overlay.real && native_render::hud_drawn_hooked() {
+            let hud_texture = self
+                .hdr
+                .as_ref()
+                .and_then(|h| h.hud())
+                .unwrap_or(target_texture);
+            let hud_format = if self.hdr.as_ref().and_then(|h| h.hud()).is_some() {
+                hud_coverage::HUD_FORMAT
+            } else {
+                self.output.frame.overlay_format
+            };
+            native_render::hud_drawn(&mut native_render::HudDrawn {
+                device: &self.device,
+                queue: &self.queue,
+                encoder: &mut *encoder,
+                color: hud_texture,
+                color_view: hud_target,
+                color_format: hud_format,
+                size: [self.config.width, self.config.height],
+                gui_scale: frame.hud.scale,
+                atlas: self.hud.atlas_texture.as_ref(),
+            });
+        }
         if overlay.real {
             self.own_timing = timing;
         }

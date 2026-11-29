@@ -20,6 +20,7 @@ mod animate;
 mod atlas_32x_tests;
 pub mod cit_glint;
 mod clip_corner;
+pub mod gui_pipelines;
 mod gui_sprite;
 #[cfg(test)]
 mod material_name_tests;
@@ -1867,11 +1868,19 @@ pub struct HudBatch {
     pub blur_at: u32,
     /// Player object profiles encountered while painting text this frame.
     pub inline_profiles: Vec<std::sync::Arc<serde_json::Value>>,
+    /// Per-draw uniform parameters for `Blend::GuiPipeline(index)` runs.
+    pub gui_pipeline_draws: Vec<gui_pipelines::GuiPipelineDraw>,
+    /// Animated chroma text uniform parameters (`[chroma_size, time_offset, sat, val, dir, speed, gui_time, 0, ...]`).
+    pub chroma_uniform: [f32; 16],
 }
 /// How a run of HUD vertices blends and tests depth.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Blend {
     Picture(u64),
+    /// Animated `§z` / `TextStyle::chroma` glyphs drawn over the HUD atlas.
+    ChromaText,
+    /// Custom 2D `GuiRenderPipeline` draw (`HudBatch::gui_pipeline_draws[index]`).
+    GuiPipeline(u32),
     /// `BlendFunction.TRANSLUCENT`.
     Alpha,
     /// `BlendFunction.INVERT` (`RenderPipelines.CROSSHAIR`, `GUI_INVERT`).
@@ -2014,7 +2023,54 @@ impl HudBatch {
             game_time: 0.0,
             blur_at: 0,
             inline_profiles: Vec::new(),
+            gui_pipeline_draws: Vec::new(),
+            chroma_uniform: [
+                30.0, 0.0, 0.75, 1.0, 1.0, 0.25, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+            ],
         }
+    }
+    /// Draws a rectangle with a 2D `GuiRenderPipeline` slot, optional sampled runtime `Picture`,
+    /// UV bounds `[u0, v0, u1, v1]`, `color` (RGBA), and 64-byte `uniforms`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn gui_pipeline_rect(
+        &mut self,
+        slot: u32,
+        rect: [f32; 4],
+        uv: [f32; 4],
+        color: u32,
+        uniforms: [f32; 16],
+        picture: Option<Arc<pictures::Picture>>,
+    ) {
+        let picture_id = picture.as_ref().map(|p| p.id);
+        if let Some(pic) = picture
+            && !self.pictures.iter().any(|p| p.id == pic.id)
+        {
+            self.pictures.push(pic);
+        }
+        let draw_index = self.gui_pipeline_draws.len() as u32;
+        self.gui_pipeline_draws
+            .push(gui_pipelines::GuiPipelineDraw {
+                slot,
+                uniforms,
+                picture_id,
+            });
+        let start = self.vertices.len();
+        self.rect_uv(
+            rect[0],
+            rect[1],
+            rect[2],
+            rect[3],
+            Rect {
+                u0: uv[0],
+                v0: uv[1],
+                u1: uv[2],
+                v1: uv[3],
+                w: 1,
+                h: 1,
+            },
+            color,
+        );
+        self.blend_since(start, Blend::GuiPipeline(draw_index));
     }
     /// Draw the vertices added since `start` with the inverting blend.
     pub fn invert_since(&mut self, start: usize) {
@@ -2458,7 +2514,8 @@ impl HudBatch {
     ) -> f32 {
         // StringDecomposer.iterateFormatted inside Font.drawInternal:
         // `§` codes inside a span restyle what follows and are not drawn.
-        let text = text.resolved();
+        let transformed = crate::font::apply_text_transforms(text);
+        let text = transformed.resolved();
         // Language.getVisualOrder: shaped and reordered for right-to-left text.
         let text = crate::bidi::visual(&text);
         let font = &atlas.font;
@@ -2500,9 +2557,14 @@ impl HudBatch {
             if object.is_none() && style.obfuscated == Some(true) && ch != ' ' {
                 g = font.random_glyph(style, g.advance);
             }
-            let c = style.color.map_or(color, |rgb| {
-                rgba((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8, alpha)
-            });
+            let chroma = style.chroma == Some(true) && outline.is_none();
+            let c = if chroma {
+                rgba(255, 255, 255, alpha)
+            } else {
+                style.color.map_or(color, |rgb| {
+                    rgba((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8, alpha)
+                })
+            };
             let bold = object.is_none() && style.is_bold();
             let advance = g.advance + if bold { g.offset } else { 0.0 };
             glyphs.push((
@@ -2517,6 +2579,7 @@ impl HudBatch {
                 first,
                 advance,
                 object.cloned(),
+                chroma,
             ));
             cursor += advance;
         }
@@ -2551,6 +2614,7 @@ impl HudBatch {
                 first,
                 advance,
                 object,
+                chroma,
             ) in &glyphs
             {
                 let shadow_color = if let Some(argb) = custom_shadow {
@@ -2654,6 +2718,9 @@ impl HudBatch {
                 if !world {
                     for v in &mut self.vertices[glyph..] {
                         v.text = 1;
+                    }
+                    if *chroma {
+                        self.blend_since(glyph, Blend::ChromaText);
                     }
                 }
             }
@@ -2801,6 +2868,8 @@ pub struct HudRenderer {
     group: wgpu::BindGroup,
     /// The pack's CIT enchantment glints, when it has any.
     cit_glint: Option<cit_glint::CitGlintPass>,
+    /// Custom 2D GUI pipelines and built-in animated `§z` chroma text pass.
+    gui_pipelines: gui_pipelines::GuiPipelinePass,
     uniform: wgpu::Buffer,
     buffer: wgpu::Buffer,
     capacity: u64,
@@ -3075,6 +3144,7 @@ impl HudRenderer {
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let gui_pipelines = gui_pipelines::GuiPipelinePass::new(device, format, &layout, coverage);
         Ok(Self {
             pictures: HashMap::new(),
             atlas_texture: None,
@@ -3089,6 +3159,7 @@ impl HudRenderer {
             layout,
             group,
             cit_glint: None,
+            gui_pipelines,
             uniform,
             buffer,
             capacity,
@@ -3112,6 +3183,14 @@ impl HudRenderer {
         self.cit_glint = textures.and_then(|t| {
             cit_glint::CitGlintPass::new(device, queue, self.format, &self.layout, t, self.coverage)
         });
+    }
+    /// Builds the 2D GUI render pipelines of `set` for this renderer.
+    pub fn build_gui_pipelines(
+        &mut self,
+        device: &wgpu::Device,
+        set: &crate::gui_pipelines::GuiPipelines,
+    ) -> std::result::Result<(), String> {
+        self.gui_pipelines.build_pipelines(device, set)
     }
     /// Draw the GUI's text with `shader` (`HudAtlas::text_shader`), or natively.
     pub fn set_text_shader(
@@ -3237,6 +3316,13 @@ impl HudRenderer {
         for pack in [&self.pack_text, &self.pack_blit].into_iter().flatten() {
             pack.prepare(uploads, encoder, batch, size, batch.scale * self.zoom);
         }
+        self.gui_pipelines.prepare(
+            device,
+            uploads,
+            encoder,
+            batch.chroma_uniform,
+            &batch.gui_pipeline_draws,
+        );
     }
     /// Draw the batch `prepare` staged.
     pub fn draw(
@@ -3341,6 +3427,35 @@ impl HudRenderer {
                 let pipeline = match blend {
                     Blend::Picture(id) => {
                         self.draw_picture(&mut pass, *id, range.clone(), coverage.is_some());
+                        continue;
+                    }
+                    Blend::ChromaText => {
+                        self.gui_pipelines.draw_chroma(
+                            &mut pass,
+                            range.clone(),
+                            coverage.is_some(),
+                        );
+                        continue;
+                    }
+                    Blend::GuiPipeline(index) => {
+                        if let Some(draw) = batch.gui_pipeline_draws.get(*index as usize) {
+                            let custom_pic = draw
+                                .picture_id
+                                .and_then(|id| self.pictures.get(&id).map(|(_, g)| g));
+                            if let Some(group) = custom_pic {
+                                pass.set_bind_group(0, group, &[]);
+                            }
+                            self.gui_pipelines.draw_pipeline(
+                                &mut pass,
+                                *index,
+                                draw.slot,
+                                range.clone(),
+                                coverage.is_some(),
+                            );
+                            if custom_pic.is_some() {
+                                pass.set_bind_group(0, &self.group, &[]);
+                            }
+                        }
                         continue;
                     }
                     Blend::Alpha => &self.pipeline,
@@ -6072,6 +6187,8 @@ texture=wide",
                 game_time: 0.0,
                 blur_at: 0,
                 inline_profiles: Vec::new(),
+                gui_pipeline_draws: Vec::new(),
+                chroma_uniform: [0.0; 16],
             };
             for (image_width, image_height) in [(195, 136), (176, 166), (176, 222)] {
                 assert_eq!(

@@ -1,0 +1,7 @@
+ids = [
+    "type:WorldText",
+    "handle:WorldDrawContext::pipeline_quads_with_uniforms",
+    "handle:WorldDrawContext::text_3d",
+]
+why = "Raises per-view world primitive line/quad capacity from 4,096 to 65,536 (with lazy GPU and CPU growth from 4,096), adds camera-facing styled 3D billboard text (WorldText / WorldDrawContext::text_3d) drawn in the world primitive pass, and exposes a 64-byte per-call uniform block (params: array<vec4<f32>, 4>) to 3D custom render pipelines via WorldDrawContext::pipeline_quads_with_uniforms."
+migrate = "Strictly additive: existing shaders and WorldDrawContext callers work unchanged; ordinary pipeline_quads supplies zeroed params."

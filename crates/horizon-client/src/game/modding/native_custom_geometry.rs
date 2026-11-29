@@ -7,7 +7,7 @@ use horizon_client::screen_effects::{CameraQuads, sampling};
 use horizon_client::world_geometry::{self, ModelBatch, WorldGeometry};
 use mod_api::{
     DrawError, InstanceError, ModelInstance, ModelRef, PipelineDrawError, PipelineQuad,
-    RenderLevelStage, RenderPipelineRef, WorldDrawUsage, WorldLine, WorldQuad,
+    RenderLevelStage, RenderPipelineRef, WorldDrawUsage, WorldLine, WorldQuad, WorldText,
 };
 
 impl Game<'_> {
@@ -119,13 +119,50 @@ impl Game<'_> {
         pipeline: RenderPipelineRef,
         quads: &[PipelineQuad],
     ) -> Result<(), PipelineDrawError> {
+        self.native_world_draw_pipeline_quads_with_uniforms(draw, pipeline, quads, [0.0; 16])
+    }
+    /// Submit quads drawn by a mod pipeline with a 64-byte uniform block (`params: array<vec4<f32>, 4>`).
+    pub(super) fn native_world_draw_pipeline_quads_with_uniforms(
+        &self,
+        draw: &mut WorldGeometry,
+        pipeline: RenderPipelineRef,
+        quads: &[PipelineQuad],
+        uniforms: [f32; 16],
+    ) -> Result<(), PipelineDrawError> {
         let slot = self
             .pack
             .render
             .mod_pipelines
             .slot(pipeline)
             .map_err(PipelineDrawError::Pipeline)?;
-        draw.pipeline_quads(slot, quads)
+        draw.pipeline_quads_with_uniforms(slot, quads, uniforms)
+    }
+    /// Submit camera-facing styled 3D billboard text into the world primitive pass.
+    pub(super) fn native_world_draw_text_3d(
+        &self,
+        draw: &mut WorldGeometry,
+        text: &WorldText,
+        engine_text: &horizon_client::text::Text,
+    ) {
+        let (view_yaw, view_pitch) = match self.posed_rotation {
+            Some(rotation) => rotation,
+            None if self.camera_type == mod_api::CameraType::ThirdPersonFront => {
+                (self.yaw + 180.0, -self.pitch)
+            }
+            None => (self.yaw, self.pitch),
+        };
+        let mut patches = tessellate_world_text_3d(
+            &self.gui.atlas,
+            view_yaw,
+            view_pitch,
+            self.posed_roll,
+            draw,
+            text,
+            engine_text,
+        );
+        if !patches.is_empty() {
+            self.text_patches.borrow_mut().append(&mut patches);
+        }
     }
     /// Queued counts and fixed capacities, shared by both depth modes and all listeners.
     /// Capacity is allocated during setup, never grown during submission.
@@ -280,6 +317,151 @@ impl Game<'_> {
         }
         draw.clear_copies();
     }
+}
+
+/// Tessellates camera-facing styled 3D billboard text into `draw` and returns any freshly
+/// rasterized glyph patches for upload to the shared atlas.
+fn tessellate_world_text_3d(
+    atlas: &horizon_client::hud::HudAtlas,
+    view_yaw: f32,
+    view_pitch: f32,
+    posed_roll: f32,
+    draw: &mut WorldGeometry,
+    text: &WorldText,
+    engine_text: &horizon_client::text::Text,
+) -> Vec<horizon_client::font::Patch> {
+    if !text.pos.iter().all(|v| v.is_finite()) {
+        return Vec::new();
+    }
+    let camera = DVec3::from_array(draw.camera());
+    let delta = DVec3::from_array(text.pos) - camera;
+    if !delta.to_array().iter().all(|v| (*v as f32).is_finite()) {
+        return Vec::new();
+    }
+    let unit = horizon_client::world_primitives::text_unit(
+        text.scale,
+        text.scale_with_distance,
+        delta.length(),
+    );
+    if unit <= 0.0 || !unit.is_finite() {
+        return Vec::new();
+    }
+    let lines = split_text_newlines(engine_text);
+    if lines.is_empty() {
+        return Vec::new();
+    }
+    let forward = DVec3::from_array(super::view_vector(view_yaw, view_pitch));
+    let right = forward.cross(DVec3::Y).normalize_or_zero();
+    let up = right.cross(forward).normalize_or_zero();
+    let (right, up) = if posed_roll == 0.0 {
+        (right, up)
+    } else {
+        let (sin, cos) = posed_roll.to_radians().sin_cos();
+        let (sin, cos) = (f64::from(sin), f64::from(cos));
+        (right * cos - up * sin, right * sin + up * cos)
+    };
+    let forward_f = forward.as_vec3();
+    let away = forward_f * 0.002;
+    let origin = delta.as_vec3();
+    let (r, u) = (right.as_vec3() * unit, up.as_vec3() * unit);
+
+    let mut batch = horizon_client::hud::HudBatch::new(
+        [1, 1],
+        horizon_client::hud::GuiScale {
+            requested: 1,
+            unicode: false,
+        },
+    );
+    let widths: Vec<f32> = lines
+        .iter()
+        .map(|line| atlas.font.width_text(line))
+        .collect();
+    let max_width = widths.iter().copied().fold(0.0f32, f32::max);
+    let line_height = 10.0f32;
+    let total_height = (lines.len().saturating_sub(1) as f32) * line_height + 9.0;
+    let y0 = -total_height * 0.5;
+
+    let behind = if text.background != 0 {
+        batch.fill(
+            atlas,
+            -max_width * 0.5 - 1.0,
+            y0 - 1.0,
+            max_width + 2.0,
+            total_height + 2.0,
+            horizon_client::hud_layout::abgr(text.background),
+        );
+        batch.vertices.len()
+    } else {
+        0
+    };
+    for (idx, (line, &w)) in lines.iter().zip(&widths).enumerate() {
+        let x = -w * 0.5;
+        let y = y0 + idx as f32 * line_height;
+        batch.text_styled_world(
+            atlas,
+            line,
+            x,
+            y,
+            horizon_client::hud::rgba(255, 255, 255, 255),
+            text.shadow,
+        );
+    }
+    let mut vertices = Vec::with_capacity((batch.vertices.len() / 6) * 4);
+    for (i, quad) in batch.vertices.as_chunks::<6>().0.iter().enumerate() {
+        let bg_shift = if i * 6 < behind { away } else { Vec3::ZERO };
+        // Emit bottom-left winding matching `names.rs` and `WorldPrimitives`.
+        for v in [quad[5], quad[2], quad[1], quad[0]] {
+            let pos =
+                origin + r * v.pos[0] - u * v.pos[1] - forward_f * (v.depth * unit) + bg_shift;
+            vertices.push(Vertex {
+                normal: [0; 4],
+                pos: pos.to_array(),
+                uv: v.uv,
+                layer: 0,
+                color: v.color,
+                light: 0,
+                glint_uv: [0.0, 0.0],
+            });
+        }
+    }
+    if draw.push_textured_quads(text.depth, &vertices).is_ok() {
+        batch.patches
+    } else {
+        Vec::new()
+    }
+}
+
+/// Splits styled engine `Text` on explicit `\n` newlines while preserving every span's style.
+fn split_text_newlines(text: &horizon_client::text::Text) -> Vec<horizon_client::text::Text> {
+    let mut lines: Vec<Vec<horizon_client::text::Span>> = vec![Vec::new()];
+    for span in &text.spans {
+        let mut parts = span.text.split('\n');
+        if let Some(first) = parts.next()
+            && !first.is_empty()
+        {
+            lines
+                .last_mut()
+                .expect("at least one line")
+                .push(horizon_client::text::Span::new(
+                    first.to_owned(),
+                    span.style.clone(),
+                ));
+        }
+        for part in parts {
+            let mut next = Vec::new();
+            if !part.is_empty() {
+                next.push(horizon_client::text::Span::new(
+                    part.to_owned(),
+                    span.style.clone(),
+                ));
+            }
+            lines.push(next);
+        }
+    }
+    lines
+        .into_iter()
+        .map(horizon_client::text::Text::from_spans)
+        .collect()
 }
 #[cfg(test)]
 mod tests {
@@ -1275,5 +1457,62 @@ mod tests {
             assert_eq!(entities.len(), 4);
             assert_eq!(game.prepared_model_draws.borrow()[0].cpu_vertices, 4);
         });
+    }
+
+    #[test]
+    fn world_text_3d_emits_billboard_quads_and_honors_depth_and_capacity() {
+        let styled = horizon_client::text::Text::legacy("§aLine 1\n§bLine 2");
+        let split = split_text_newlines(&styled);
+        assert_eq!(split.len(), 2);
+        assert_eq!(split[0].plain(), "Line 1");
+        assert_eq!(split[1].plain(), "Line 2");
+        assert_eq!(split[0].spans[0].style.color, Some(0x55FF55));
+        assert_eq!(split[1].spans[0].style.color, Some(0x55FFFF));
+
+        let atlas = horizon_client::hud::HudAtlas::boot();
+        let mut draw = WorldGeometry::default();
+        draw.reset([0.0, 64.0, 0.0], Mat4::IDENTITY, [0.5, 0.5]);
+        assert_eq!(draw.usage().line_capacity, 65_536);
+        assert_eq!(draw.usage().quad_capacity, 65_536);
+
+        let label = mod_api::WorldText::new(
+            [0.0, 65.0, -5.0],
+            mod_api::Text::literal("Waypoint\n12m"),
+        )
+        .with_depth(mod_api::WorldDepth::ThroughWalls)
+        .with_background(0x8000_0000)
+        .with_shadow(true);
+        let engine_text = horizon_client::text::Text::legacy("§aWaypoint\n§e12m");
+        let _ = tessellate_world_text_3d(&atlas, 0.0, 0.0, 0.0, &mut draw, &label, &engine_text);
+
+        let through_quads = draw.batch().quads_through.len() / 4;
+        assert!(
+            through_quads >= 1,
+            "through-walls text_3d must emit at least its background/glyph quads"
+        );
+        assert_eq!(draw.batch().quads.len(), 0);
+
+        // Depth-tested text emits into `quads` (not `quads_through`).
+        let tested = mod_api::WorldText::new([0.0, 65.0, -5.0], mod_api::Text::literal("Tested"))
+            .with_depth(mod_api::WorldDepth::Tested)
+            .with_background(0x4000_0000)
+            .with_scale_with_distance(true);
+        let tested_text = horizon_client::text::Text::literal("Tested");
+        let _ = tessellate_world_text_3d(&atlas, 0.0, 0.0, 0.0, &mut draw, &tested, &tested_text);
+        assert!(draw.batch().quads.len() >= 4);
+
+        // Non-finite position or non-positive scale emits nothing and leaves prior quads intact.
+        let prev_tested = draw.batch().quads.len();
+        let bad_pos = mod_api::WorldText::new(
+            [f64::NAN, 65.0, -5.0],
+            mod_api::Text::literal("Ignored"),
+        );
+        let _ = tessellate_world_text_3d(&atlas, 0.0, 0.0, 0.0, &mut draw, &bad_pos, &tested_text);
+        let bad_scale = mod_api::WorldText::new([0.0, 65.0, -5.0], mod_api::Text::literal("Zero"))
+            .with_scale(0.0);
+        let _ =
+            tessellate_world_text_3d(&atlas, 0.0, 0.0, 0.0, &mut draw, &bad_scale, &tested_text);
+        assert_eq!(draw.batch().quads.len(), prev_tested);
+        assert_eq!(draw.batch().quads_through.len() / 4, through_quads);
     }
 }

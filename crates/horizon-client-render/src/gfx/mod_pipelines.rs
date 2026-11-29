@@ -21,14 +21,17 @@ pub struct PipelineVertex {
     pub color: u32,
 }
 
-/// Quads that follow each other in a frame's vertices and draw with one pipeline at one stage.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Quads that follow each other in a frame's vertices and draw with one pipeline at one stage
+/// and one uniform block (`params: array<vec4<f32>, 4>`).
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PipelineRun {
     /// The pipeline's slot in the frame's [`Pipelines`].
     pub slot: u32,
     /// The stage it draws at (`RenderLevelStage::ALL`'s index).
     pub stage: u32,
     pub quads: u32,
+    /// Per-run uniform block exposed as `params: array<vec4<f32>, 4>` in WGSL.
+    pub uniforms: [f32; 16],
 }
 
 /// A frame's pipeline quads, as the game queued them: 4 vertices a quad, in the runs' order.
@@ -50,11 +53,12 @@ struct FrameUniform {
     _pad: f32,
 }
 
-/// A run as uploaded: where its quads start in the vertex buffer.
+/// A run as uploaded: where its quads start in the vertex buffer and its dynamic uniform offset.
 struct Run {
     slot: usize,
     stage: usize,
     quads: std::ops::Range<u32>,
+    uniform_offset: u32,
 }
 
 /// Where textured pipelines' textures come from when the renderer builds them
@@ -73,6 +77,7 @@ type Compiled = (wgpu::RenderPipeline, Option<wgpu::BindGroup>);
 /// The pipelines and the buffer that draw a [`Batch`].
 pub struct ModPipelines {
     color_format: wgpu::TextureFormat,
+    group_layout: wgpu::BindGroupLayout,
     layout: wgpu::PipelineLayout,
     /// Group 0, then a texture, its sampler and where it lies in what is bound.
     textured_layout: wgpu::PipelineLayout,
@@ -82,6 +87,9 @@ pub struct ModPipelines {
     group: wgpu::BindGroup,
     view: wgpu::Buffer,
     frame: wgpu::Buffer,
+    params: wgpu::Buffer,
+    params_staging: Vec<u8>,
+    uniform_align: u32,
     vertices: wgpu::Buffer,
     /// The load `pipelines` was built from; 0 before any.
     generation: u64,
@@ -108,6 +116,16 @@ impl ModPipelines {
             entries: &[
                 uniform(0, wgpu::ShaderStages::VERTEX),
                 uniform(1, wgpu::ShaderStages::FRAGMENT),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: true,
+                        min_binding_size: wgpu::BufferSize::new(64),
+                    },
+                    count: None,
+                },
             ],
         });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -160,9 +178,43 @@ impl ModPipelines {
             std::mem::size_of::<FrameUniform>() as u64,
             wgpu::BufferUsages::UNIFORM,
         );
-        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let uniform_align = device.limits().min_uniform_buffer_offset_alignment.max(64);
+        let params = buffer(
+            "Mod pipeline params",
+            u64::from(uniform_align) * 16,
+            wgpu::BufferUsages::UNIFORM,
+        );
+        let group = Self::create_group(device, &group_layout, &view, &frame, &params);
+        Self {
+            color_format,
+            group_layout,
+            layout,
+            textured_layout,
+            texture_layout,
+            sampler,
+            group,
+            view,
+            frame,
+            params,
+            params_staging: Vec::new(),
+            uniform_align,
+            vertices: buffer("Mod pipeline quads", 0, wgpu::BufferUsages::VERTEX),
+            generation: 0,
+            pipelines: Vec::new(),
+            runs: Vec::new(),
+        }
+    }
+
+    fn create_group(
+        device: &wgpu::Device,
+        layout: &wgpu::BindGroupLayout,
+        view: &wgpu::Buffer,
+        frame: &wgpu::Buffer,
+        params: &wgpu::Buffer,
+    ) -> wgpu::BindGroup {
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("Mod pipelines"),
-            layout: &group_layout,
+            layout,
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
@@ -172,22 +224,16 @@ impl ModPipelines {
                     binding: 1,
                     resource: frame.as_entire_binding(),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                        buffer: params,
+                        offset: 0,
+                        size: wgpu::BufferSize::new(64),
+                    }),
+                },
             ],
-        });
-        Self {
-            color_format,
-            layout,
-            textured_layout,
-            texture_layout,
-            sampler,
-            group,
-            view,
-            frame,
-            vertices: buffer("Mod pipeline quads", 0, wgpu::BufferUsages::VERTEX),
-            generation: 0,
-            pipelines: Vec::new(),
-            runs: Vec::new(),
-        }
+        })
     }
 
     /// One load's pipeline: its checked shader with the fixed state it registered, and its
@@ -410,6 +456,8 @@ impl ModPipelines {
             return 0;
         }
         let mut next = 0;
+        self.params_staging.clear();
+        let align = self.uniform_align as usize;
         for run in batch.runs {
             let quads = next..next + run.quads;
             next = quads.end;
@@ -420,10 +468,16 @@ impl ModPipelines {
             {
                 continue;
             }
+            let uniform_offset = self.params_staging.len() as u32;
+            let start = self.params_staging.len();
+            self.params_staging.resize(start + align, 0);
+            self.params_staging[start..start + 64]
+                .copy_from_slice(bytemuck::cast_slice(&run.uniforms));
             self.runs.push(Run {
                 slot: run.slot as usize,
                 stage: run.stage as usize,
                 quads,
+                uniform_offset,
             });
         }
         let Some(last) = self.runs.last() else {
@@ -439,7 +493,23 @@ impl ModPipelines {
                 mapped_at_creation: false,
             });
         }
+        if self.params.size() < self.params_staging.len() as u64 {
+            self.params = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("Mod pipeline params"),
+                size: (self.params_staging.len() as u64).next_power_of_two(),
+                usage: self.params.usage(),
+                mapped_at_creation: false,
+            });
+            self.group = Self::create_group(
+                device,
+                &self.group_layout,
+                &self.view,
+                &self.frame,
+                &self.params,
+            );
+        }
         upload(&self.vertices, bytes);
+        upload(&self.params, &self.params_staging);
         upload(&self.view, bytemuck::cast_slice(&view_proj.to_cols_array()));
         upload(
             &self.frame,
@@ -472,10 +542,10 @@ impl ModPipelines {
             };
             if !bound {
                 bound = true;
-                pass.set_bind_group(0, &self.group, &[]);
                 pass.set_vertex_buffer(0, self.vertices.slice(..));
                 pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
             }
+            pass.set_bind_group(0, &self.group, &[run.uniform_offset]);
             pass.set_pipeline(pipeline);
             // Only a textured pipeline has group 1; the others draw as they did before it.
             if let Some(texture) = texture {
@@ -876,7 +946,12 @@ mod tests {
             quad([32.0, 32.0, 64.0, 64.0], 2.0, white),
         ]
         .concat();
-        let run = |slot, stage, quads| PipelineRun { slot, stage, quads };
+        let run = |slot, stage, quads| PipelineRun {
+            slot,
+            stage,
+            quads,
+            uniforms: [0.0; 16],
+        };
         let runs = [run(0, 0, 2), run(1, 2, 1), run(3, 0, 1), run(4, 0, 1)];
         let batch = Batch {
             set: Some(&set),
@@ -959,6 +1034,7 @@ mod tests {
             slot: 0,
             stage: 4,
             quads: 1,
+            uniforms: [0.0; 16],
         }];
         let format = wgpu::TextureFormat::Rgba16Float;
         let mut primitives = WorldPrimitives::new(&gpu.0, (format, false));
@@ -1093,6 +1169,7 @@ mod tests {
             slot,
             stage: 4,
             quads: 1,
+            uniforms: [0.0; 16],
         });
         let pixel = render(
             &gpu,
@@ -1112,5 +1189,70 @@ mod tests {
         assert_near(pixel(8, 24), green, 1.0, "the sprite, not the atlas's red");
         assert_near(pixel(40, 24), green, 1.0, "the sprite repeated");
         assert_near(pixel(8, 40), [255.0; 4], 1.0, "the untextured pipeline");
+    }
+
+    #[test]
+    fn per_run_params_uniforms_are_bound_independently() {
+        let _gpu = crate::gfx::test_gpu::lock();
+        let Some(gpu) = device() else {
+            eprintln!("no GPU adapter: skipped");
+            return;
+        };
+        let shader = "fn pipeline_fragment(input: PipelineInput) -> vec4<f32> { return vec4<f32>(params[0].rgb, params[3].w); }";
+        let set = load(
+            1,
+            &[(shader, PipelineBlend::Translucent, WorldDepth::ThroughWalls)],
+        );
+        let vertices = [
+            quad([0.0, 0.0, 32.0, 64.0], 2.0, [255; 4]),
+            quad([32.0, 0.0, 64.0, 64.0], 2.0, [255; 4]),
+        ]
+        .concat();
+        let mut red_u = [0.0f32; 16];
+        red_u[0] = 1.0;
+        red_u[15] = 1.0;
+        let mut blue_u = [0.0f32; 16];
+        blue_u[2] = 1.0;
+        blue_u[15] = 1.0;
+        let runs = [
+            PipelineRun {
+                slot: 0,
+                stage: 4,
+                quads: 1,
+                uniforms: red_u,
+            },
+            PipelineRun {
+                slot: 0,
+                stage: 4,
+                quads: 1,
+                uniforms: blue_u,
+            },
+        ];
+        let format = wgpu::TextureFormat::Rgba8Unorm;
+        let mut primitives = WorldPrimitives::new(&gpu.0, (format, false));
+        let pixel = render(
+            &gpu,
+            &mut primitives,
+            format,
+            Batch {
+                set: Some(&set),
+                vertices: &vertices,
+                runs: &runs,
+                time: 0.0,
+            },
+            STAGES - 1,
+        );
+        assert_near(
+            pixel(16, 32),
+            [255.0, 0.0, 0.0, 255.0],
+            1.0,
+            "left quad reads red params",
+        );
+        assert_near(
+            pixel(48, 32),
+            [0.0, 0.0, 255.0, 255.0],
+            1.0,
+            "right quad reads blue params",
+        );
     }
 }

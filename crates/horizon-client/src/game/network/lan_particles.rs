@@ -539,29 +539,91 @@ impl Game<'_> {
     /// moving by speed times spread; otherwise each is spread and sped up by
     /// gaussians on each axis.
     pub(super) fn remote_level_particles(&mut self, p: &play::LevelParticles) {
-        let Some(options) = self.received_particle(&p.particle, p.pos) else {
+        let Some(mut options) = self.received_particle(&p.particle, p.pos) else {
             return;
         };
+        let mut pos = p.pos;
+        let mut dist = p.dist;
+        let mut max_speed = p.max_speed;
+        let mut count = p.count;
+        let mut override_limiter = p.override_limiter;
+        let mut always_show = p.always_show;
+        if mod_api::__private::listened(mod_api::HookId::ClientParticle) {
+            let id = if p.particle.id == MOD_PARTICLE_ID
+                && let Some(ParticleData::Mod(name)) = &p.particle.data
+            {
+                name.clone()
+            } else {
+                self.remote
+                    .as_ref()
+                    .and_then(|r| r.builtin.get("minecraft:particle_type")?.name(p.particle.id))
+                    .unwrap_or_default()
+                    .to_owned()
+            };
+            let (orig_color, orig_scale) = match &p.particle.data {
+                Some(ParticleData::ColorScale(c, s)) => (Some(*c as u32), Some(*s)),
+                Some(ParticleData::ColorScale2(c, _, s)) => (Some(*c as u32), Some(*s)),
+                Some(ParticleData::ColorPower(c, s)) => (Some(*c as u32), Some(*s)),
+                Some(ParticleData::Color(c)) => (Some(*c as u32), None),
+                Some(ParticleData::Scalar(s)) => (None, Some(*s)),
+                Some(ParticleData::Trail(_, c, _)) => (Some(*c as u32), None),
+                _ => (None, None),
+            };
+            let orig_id = id.clone();
+            let mut event_particle = mod_api::ClientParticle::new(id, pos);
+            event_particle.offset = dist;
+            event_particle.speed = max_speed;
+            event_particle.count = count;
+            event_particle.override_limiter = override_limiter;
+            event_particle.always_show = always_show;
+            event_particle.color = orig_color;
+            event_particle.scale = orig_scale;
+            let mut canceled = false;
+            self.native_client_particle(&mut event_particle, &mut canceled);
+            if canceled {
+                return;
+            }
+            if event_particle.id != orig_id {
+                if let Some(ty) = ParticleType::from_name(&event_particle.id) {
+                    options = ParticleOptions::simple(ty);
+                } else if !event_particle.id.is_empty() {
+                    options = ParticleOptions::named(event_particle.id.clone());
+                }
+            }
+            if event_particle.color != orig_color
+                && let Some(c) = event_particle.color
+            {
+                options.color = rgba(c as i32);
+            }
+            if event_particle.scale != orig_scale
+                && let Some(s) = event_particle.scale
+                && s.is_finite()
+            {
+                options.scale = s;
+            }
+            pos = event_particle.pos;
+            dist = event_particle.offset;
+            max_speed = event_particle.speed;
+            count = event_particle.count;
+            override_limiter = event_particle.override_limiter;
+            always_show = event_particle.always_show;
+        }
         // Combat feel Legacy draws a hit as 1.8.9 did: no sweep, no damage hearts.
         if self.pvp_hides_particle(options.ty) {
             return;
         }
-        let (d, s) = (p.dist.map(f64::from), p.max_speed.map(f64::from));
+        let (d, s) = (dist.map(f64::from), max_speed.map(f64::from));
         // ClientLevel.addParticle: the camera's 32 blocks and the Particles
         // option, unless the packet or the type overrides the limiter.
         let add = |particles: &mut horizon_client::particles::ParticleEngine, at, v| {
-            particles.add_with(&options, at, v, p.override_limiter, p.always_show);
+            particles.add_with(&options, at, v, override_limiter, always_show);
         };
-        if p.count == 0 {
-            add(
-                &mut self.particles,
-                p.pos,
-                [s[0] * d[0], s[1] * d[1], s[2] * d[2]],
-            );
+        if count == 0 {
+            add(&mut self.particles, pos, [s[0] * d[0], s[1] * d[1], s[2] * d[2]]);
             return;
         }
-        for _ in 0..p.count {
-            let (at, v) = spread(self.particles.random(), p.randomization, p.pos, d, s);
+        for _ in 0..count {
+            let (at, v) = spread(self.particles.random(), p.randomization, pos, d, s);
             add(&mut self.particles, at, v);
         }
     }

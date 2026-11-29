@@ -1228,6 +1228,7 @@ impl Game<'_> {
             if let Some(screen) = self.ui.chat_screen.as_mut() {
                 screen.shortcut(&m, &c, shortcut, &mut self.clipboard);
             }
+            self.apply_chat_tab_completion();
             return;
         }
         let PhysicalKey::Code(key) = event.physical_key else {
@@ -1312,6 +1313,25 @@ impl Game<'_> {
             }
         }
         self.notify_chat_suggestion_completion();
+        self.apply_chat_tab_completion();
+    }
+    /// Runs `client_tab_completion` once whenever chat refreshed its pending suggestions.
+    pub(super) fn apply_chat_tab_completion(&mut self) {
+        if !mod_api::__private::listened(mod_api::HookId::ClientTabCompletion) {
+            return;
+        }
+        let Some(mut screen) = self.ui.chat_screen.take() else {
+            return;
+        };
+        let m = Measure(&self.gui.atlas.font);
+        let c = Commands {
+            dispatcher: chat_tree(&self.remote),
+            registries: &self.ui.registries,
+        };
+        screen.apply_mod_suggestions(&m, &c, |input, range, list| {
+            self.native_client_tab_completion(input, range, list);
+        });
+        self.ui.chat_screen = Some(screen);
     }
     fn notify_chat_suggestion_completion(&mut self) {
         if let Some(completion) = self
@@ -1345,6 +1365,7 @@ impl Game<'_> {
         if let Some(screen) = self.ui.chat_screen.as_mut() {
             screen.server_suggestions(&m, &c, id, range, list);
         }
+        self.apply_chat_tab_completion();
     }
     /// Text typed into the chat box (control socket `chat`).
     pub(super) fn chat_type(&mut self, text: &str) {
@@ -1356,6 +1377,7 @@ impl Game<'_> {
         if let Some(screen) = self.ui.chat_screen.as_mut() {
             screen.type_text(&m, &c, text);
         }
+        self.apply_chat_tab_completion();
     }
     /// ChatScreen.handleChatInput: the message comes in normalized
     /// (`normalizeChatMessage`: trimmed, whitespace runs collapsed, cut to the

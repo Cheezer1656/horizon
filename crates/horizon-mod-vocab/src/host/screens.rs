@@ -122,6 +122,27 @@ pub trait ScreensClientHost {
     #[access(ClientSetup)]
     fn screen_title(&self) -> Option<String>;
     /// Side: client.
+    /// The open menu's formatted title, preserving component styles and colors.
+    #[access(ClientSetup)]
+    fn screen_title_text(&self) -> Result<Option<Text>, TextFormError>;
+    /// Side: client.
+    /// Opens an `http://` or `https://` URL using the client's normal web-link flow
+    /// (respecting Web Links and Prompt on Links settings). Returns false when the URL is not
+    /// an HTTP(S) web link or Web Links are disabled.
+    #[access(ClientSetup)]
+    fn open_url(&mut self, url: &str) -> bool;
+    /// Side: client.
+    /// Enqueues a client system toast (`title`, optional `description`, display duration in
+    /// milliseconds clamped to 500..=30_000 ms). Passes through `toast_add` admission hooks.
+    /// Returns false if rejected by a hook or the mod toast queue is full.
+    #[access(ClientSetup)]
+    fn push_toast(
+        &mut self,
+        title: Text,
+        description: Option<Text>,
+        duration_ms: u32,
+    ) -> Result<bool, TextFormError>;
+    /// Side: client.
     /// The last window focus state reported by the window system.
     #[access(ClientSetup)]
     fn window_focused(&self) -> bool;

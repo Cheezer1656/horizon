@@ -74,7 +74,7 @@ pub use mod_api::game::{PhantomSpawnResult, Shake, SleepProblem};
 use mod_api::{
     self, Answered, BlockPlacement, BlockTintSources, CameraDrawContext, CauldronFluidContents,
     CauldronInteractions, ClientAudioOptions, ClientChatOptions, ClientGraphicsOptions,
-    ClientGuiOptions, ClientInputOptions, ClientMiningPrediction, ClientModifiers,
+    ClientGuiOptions, ClientInputOptions, ClientMiningPrediction, ClientModifiers, ClientParticle,
     ClientReloadListeners, ColorResolvers, CommandInvocation, EnchantmentDamageEffects,
     EnchantmentInfo, EntityLayers, EntityRef, EntityRenderers, GameRuleActor, HandRender,
     InsideEffects, InteractionAttempt, InteractionKey, ItemEntityRef, JsonAnimationType,

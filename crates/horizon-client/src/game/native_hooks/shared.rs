@@ -2222,6 +2222,14 @@ impl Game<'_> {
                 // `screen_opening` kept it open.
                 return;
             }
+            if self
+                .remote
+                .as_ref()
+                .and_then(|r| r.menu.as_ref())
+                .is_some()
+            {
+                self.remote_close_container();
+            }
             self.capture(true);
         }
         self.native_mod_screen = None;

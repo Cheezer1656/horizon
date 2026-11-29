@@ -1378,6 +1378,8 @@ pub struct ChatScreen {
     parse: Option<ParseResults>,
     /// The completions at the cursor (`pendingSuggestions`): range start (bytes) and list.
     pending: Option<(usize, Vec<Suggestion>)>,
+    /// Whether `client_tab_completion` has already run for the current `pending` batch.
+    pending_mod_applied: bool,
     /// Completions waiting for the server's (an `ask_server` node at the
     /// cursor): `pendingSuggestions` is not done until they come.
     awaiting: Option<Awaiting>,
@@ -1508,6 +1510,7 @@ impl ChatScreen {
             history_pos: history_len,
             parse: None,
             pending: None,
+            pending_mod_applied: false,
             awaiting: None,
             request: None,
             suggestions: None,
@@ -1547,6 +1550,7 @@ impl ChatScreen {
             history_pos: 0,
             parse: None,
             pending: None,
+            pending_mod_applied: false,
             awaiting: None,
             request: None,
             suggestions: None,
@@ -1648,6 +1652,7 @@ impl ChatScreen {
         if !self.keep_suggestions {
             self.input.suggestion = None;
             self.suggestions = None;
+            self.pending_mod_applied = false;
         }
         self.usage.clear();
         let cursor = self.input.cursor;
@@ -1751,6 +1756,38 @@ impl ChatScreen {
         }));
         let (range, list) = merge_suggestions(input, all);
         self.pending = Some((range.0, list));
+        self.pending_mod_applied = false;
+        self.update_usage_info(m, c);
+    }
+    /// Lets client mods inspect, inject, or filter the current pending tab-completion suggestions
+    /// once per refreshed suggestion batch.
+    pub fn apply_mod_suggestions(
+        &mut self,
+        m: &Measure,
+        c: &Commands,
+        mut f: impl FnMut(&str, [usize; 2], &mut Vec<Suggestion>),
+    ) {
+        if self.pending_mod_applied || self.awaiting.is_some() {
+            return;
+        }
+        self.pending_mod_applied = true;
+        let cursor_b = byte_at(&self.input.value, self.input.cursor);
+        let input = &self.input.value[..cursor_b];
+        if input.is_empty() {
+            return;
+        }
+        let (start, mut list) = self
+            .pending
+            .take()
+            .unwrap_or_else(|| (last_word_index(input), Vec::new()));
+        let end = input.len();
+        f(input, [start.min(end), end], &mut list);
+        if list.is_empty() {
+            self.pending = Some((start.min(end), list));
+        } else {
+            let (range, merged) = merge_suggestions(input, list);
+            self.pending = Some((range.0, merged));
+        }
         self.update_usage_info(m, c);
     }
     /// `CommandSuggestions.updateUsageInfo`.

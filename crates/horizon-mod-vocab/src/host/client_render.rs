@@ -33,6 +33,31 @@ pub trait ClientRenderClientHost {
     #[access(WorldOnly)]
     fn refresh_render_visibility(&mut self);
     /// Side: client.
+    /// Installs or removes a client-only visual block/fluid override for meshing without modifying
+    /// world state, collision, or server data. `from_block` may be a block id (e.g. `"minecraft:lava"`,
+    /// overriding every state of that block) or a block state string (`"minecraft:lava[level=0]"`).
+    /// `to_block_state` names the visual replacement block or block state, or `None` to remove the
+    /// override. Call `refresh_section_meshes` after batch updates to rebuild loaded sections.
+    #[access(WorldOnly)]
+    fn set_block_visual_override(&mut self, from_block: &str, to_block_state: Option<&str>)
+    -> bool;
+    /// Side: client.
+    /// Installs or removes a client-only visual block override at a single world position `[x, y, z]`.
+    /// Call `refresh_section_meshes` to rebuild affected loaded sections.
+    #[access(WorldOnly)]
+    fn set_block_pos_visual_override(&mut self, pos: [i32; 3], to_block_state: Option<&str>)
+    -> bool;
+    /// Side: client.
+    /// Clears all client-only visual block and position overrides installed via
+    /// `set_block_visual_override` / `set_block_pos_visual_override`.
+    #[access(WorldOnly)]
+    fn clear_block_visual_overrides(&mut self);
+    /// Side: client.
+    /// Applies current visual block/fluid overrides and marks loaded client sections dirty so the
+    /// meshing workers rebuild them.
+    #[access(WorldOnly)]
+    fn refresh_section_meshes(&mut self);
+    /// Side: client.
     /// Asks `biome_colors` again for every biome and, when the colours
     /// differ from those in use, rebuilds every loaded section and the far
     /// terrain with them (`LevelRenderer.allChanged`, as changing Biome Blend

@@ -1457,9 +1457,20 @@ impl Game<'_> {
             }
             C::ContainerSetContent(p) => {
                 self.remote_menu_state(p.container, p.state);
+                let notify =
+                    mod_api::__private::listened(mod_api::HookId::ClientContainerSlotUpdated);
                 for (slot, item) in p.items.iter().enumerate() {
                     let stack = self.to_stack(item);
+                    let synced = notify.then(|| stack.clone());
                     self.set_menu_slot(p.container, slot as i32, stack);
+                    if let Some(synced) = synced {
+                        self.native_client_container_slot_updated(
+                            p.container,
+                            slot as i32,
+                            synced.as_ref(),
+                            true,
+                        );
+                    }
                 }
                 self.carried = self.to_stack(&p.carried);
                 self.remote_synced();
@@ -1467,6 +1478,9 @@ impl Game<'_> {
             C::ContainerSetSlot(p) => {
                 self.remote_menu_state(p.container, p.state);
                 let stack = self.to_stack(&p.item);
+                let synced =
+                    mod_api::__private::listened(mod_api::HookId::ClientContainerSlotUpdated)
+                        .then(|| stack.clone());
                 self.tutorial_get_item(stack.as_ref());
                 // ClientPacketListener.handleContainerSetSlot: a hotbar slot that
                 // gains items squeezes for 5 ticks.
@@ -1485,6 +1499,14 @@ impl Game<'_> {
                 let before = self.creative_stacks();
                 self.set_menu_slot(p.container, i32::from(p.slot), stack);
                 self.remote_synced_since(&before);
+                if let Some(synced) = synced {
+                    self.native_client_container_slot_updated(
+                        p.container,
+                        i32::from(p.slot),
+                        synced.as_ref(),
+                        false,
+                    );
+                }
             }
             C::SetCursorItem(p) => {
                 let stack = self.to_stack(&p.item);
@@ -1493,6 +1515,9 @@ impl Game<'_> {
             }
             C::SetPlayerInventory(p) => {
                 let stack = self.to_stack(&p.item);
+                let synced =
+                    mod_api::__private::listened(mod_api::HookId::ClientContainerSlotUpdated)
+                        .then(|| stack.clone());
                 self.tutorial_get_item(stack.as_ref());
                 let before = self.creative_stacks();
                 let held = match p.slot {
@@ -1512,6 +1537,9 @@ impl Game<'_> {
                     _ => {}
                 }
                 self.remote_synced_since(&before);
+                if let Some(synced) = synced {
+                    self.native_client_container_slot_updated(0, p.slot, synced.as_ref(), false);
+                }
             }
             C::ContainerSetData(p) if self.open_menu_name(p.container) == "minecraft:lectern" => {
                 self.remote_lectern_page(i32::from(p.value));
@@ -1570,8 +1598,19 @@ impl Game<'_> {
                     self.book = None;
                     self.sign_edit = None;
                 }
-                if !self.remote_lectern_closed() && (self.screen == Screen::Inventory || dialog) {
+                let mod_container = self.screen == Screen::Mod
+                    && self
+                        .remote
+                        .as_ref()
+                        .and_then(|r| r.menu.as_ref())
+                        .is_some();
+                if !self.remote_lectern_closed()
+                    && (self.screen == Screen::Inventory || dialog || mod_container)
+                {
                     self.remote_close_local();
+                    if mod_container {
+                        self.native_mod_screen = None;
+                    }
                     self.set_screen(Screen::Playing);
                     self.capture(true);
                 }

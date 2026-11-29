@@ -58,16 +58,51 @@ pub struct PartTables {
     /// `should_display_fluid_overlay`: by the state beside a fluid and that fluid, whether the
     /// fluid's side toward the state uses the fluid's overlay sprite.
     pub fluid_overlay: FluidTable<bool>,
+    /// Client-only visual block/fluid state overrides (`set_block_visual_override`): maps source
+    /// `BlockStateId` (`u32`) to its visual replacement state id. Empty when no override is active.
+    pub visual_state_overrides: Vec<u32>,
+    /// Client-only visual block overrides at specific world coordinates `[x, y, z]`.
+    pub visual_pos_overrides: std::collections::BTreeMap<[i32; 3], u32>,
 }
 impl PartTables {
     /// No tables.
     pub const NONE: Self = Self {
         hidden_fluid_faces: FluidTable::EMPTY,
         fluid_overlay: FluidTable::EMPTY,
+        visual_state_overrides: Vec::new(),
+        visual_pos_overrides: std::collections::BTreeMap::new(),
     };
     /// Whether every table is empty, as with no subscriber.
     pub fn is_empty(&self) -> bool {
-        self.hidden_fluid_faces.is_empty() && self.fluid_overlay.is_empty()
+        self.hidden_fluid_faces.is_empty()
+            && self.fluid_overlay.is_empty()
+            && self.visual_state_overrides.is_empty()
+            && self.visual_pos_overrides.is_empty()
+    }
+    /// Whether any client visual block/fluid override is active.
+    pub fn has_visual_overrides(&self) -> bool {
+        !self.visual_state_overrides.is_empty() || !self.visual_pos_overrides.is_empty()
+    }
+    /// Whether any client visual override can affect the padded region of section `(cx, cz, base_y)`.
+    pub fn has_visual_overrides_for_section(
+        &self,
+        cx: i32,
+        cz: i32,
+        base_y: i32,
+        pad: i32,
+    ) -> bool {
+        if !self.visual_state_overrides.is_empty() {
+            return true;
+        }
+        if self.visual_pos_overrides.is_empty() {
+            return false;
+        }
+        let (bx0, bx1) = (cx * 16 - pad, cx * 16 + 15 + pad);
+        let (by0, by1) = (base_y - pad, base_y + 15 + pad);
+        let (bz0, bz1) = (cz * 16 - pad, cz * 16 + 15 + pad);
+        self.visual_pos_overrides.keys().any(|&[x, y, z]| {
+            (bx0..=bx1).contains(&x) && (by0..=by1).contains(&y) && (bz0..=bz1).contains(&z)
+        })
     }
     /// Whether `state`, beside `fluid` in `direction` from it, hides that face of the fluid.
     pub fn hides_fluid_face(&self, state: u32, fluid: FluidKind, direction: Direction) -> bool {

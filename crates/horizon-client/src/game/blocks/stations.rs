@@ -2374,7 +2374,9 @@ impl Game<'_> {
             self.draw_stack_tooltip(batch, &ghost, self.cursor.0, self.cursor.1);
             return;
         }
-        let stack = self.slot_view(slot);
+        let (container_id, menu_kind) = self.active_container_id_and_menu();
+        let menu_slot = self.menu_slot_for_internal(&menu_kind, slot);
+        let stack = self.slot_view_for_render(container_id, menu_slot, slot);
         if self.carried.is_some() && !stack.as_ref().is_some_and(|s| self.tooltip_with_carried(s)) {
             return;
         }

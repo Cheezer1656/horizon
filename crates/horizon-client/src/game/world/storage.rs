@@ -536,13 +536,23 @@ impl Game<'_> {
             .as_deref()
             .is_some_and(is_shulker_box)
         {
-            batch.sprite_region(
-                atlas,
-                "gui/container/shulker_box",
+            let mut bg_canceled = false;
+            self.native_client_container_background(
+                "minecraft:shulker_box",
                 [ox, oy, 176.0, 167.0],
-                256.0,
-                256.0,
+                3,
+                batch,
+                &mut bg_canceled,
             );
+            if !bg_canceled {
+                batch.sprite_region(
+                    atlas,
+                    "gui/container/shulker_box",
+                    [ox, oy, 176.0, 167.0],
+                    256.0,
+                    256.0,
+                );
+            }
             self.draw_screen_phase(batch, horizon_client::screen_draw::RenderPhase::Background);
             // ShulkerBoxScreen draws the menu's title: the box's custom name
             // (BaseContainerBlockEntity.getDisplayName) or its default name.
@@ -560,20 +570,35 @@ impl Game<'_> {
         }
         let rows = self.chest_rows().unwrap_or(3);
         let top = rows as f32 * 18.0 + 17.0;
-        batch.sprite_region(
-            atlas,
-            "gui/container/generic_54",
-            [ox, oy, 176.0, top],
-            256.0,
-            256.0,
+        let menu_kind = self
+            .remote
+            .as_ref()
+            .and_then(|r| r.menu.as_ref().map(|(_, m)| m.clone()))
+            .unwrap_or_else(|| format!("minecraft:generic_9x{rows}"));
+        let mut bg_canceled = false;
+        self.native_client_container_background(
+            &menu_kind,
+            [ox, oy, 176.0, top + 96.0],
+            rows as u32,
+            batch,
+            &mut bg_canceled,
         );
-        // The player half of the texture starts at v = 126.
-        if let Some(mut r) = atlas.sprites.get("gui/container/generic_54").copied() {
-            let (du, dv) = ((r.u1 - r.u0) / r.w as f32, (r.v1 - r.v0) / r.h as f32);
-            r.v0 += 126.0 * dv;
-            r.v1 = r.v0 + 96.0 * dv;
-            r.u1 = r.u0 + 176.0 * du;
-            batch.rect_uv(ox, oy + top, 176.0, 96.0, r, u32::MAX);
+        if !bg_canceled {
+            batch.sprite_region(
+                atlas,
+                "gui/container/generic_54",
+                [ox, oy, 176.0, top],
+                256.0,
+                256.0,
+            );
+            // The player half of the texture starts at v = 126.
+            if let Some(mut r) = atlas.sprites.get("gui/container/generic_54").copied() {
+                let (du, dv) = ((r.u1 - r.u0) / r.w as f32, (r.v1 - r.v0) / r.h as f32);
+                r.v0 += 126.0 * dv;
+                r.v1 = r.v0 + 96.0 * dv;
+                r.u1 = r.u0 + 176.0 * du;
+                batch.rect_uv(ox, oy + top, 176.0, 96.0, r, u32::MAX);
+            }
         }
         self.draw_screen_phase(batch, horizon_client::screen_draw::RenderPhase::Background);
         let title = self.chest_title(rows);

@@ -396,27 +396,50 @@ impl Game<'_> {
     }
     pub(super) fn draw_inventory_slots(&mut self, batch: &mut HudBatch, ox: f32, oy: f32) {
         let drag = self.drag_view();
+        let (container_id, menu_kind) = self.active_container_id_and_menu();
+        let hovered_internal = self.slot_at(batch, self.cursor.0, self.cursor.1);
         for i in self.slots() {
             let (sx, sy) = self.slot_position(i);
-            if i == 504 && self.offhand.is_none() {
-                batch.sprite(
-                    &self.gui.atlas,
-                    "gui/sprites/container/slot/shield",
-                    ox + sx,
-                    oy + sy,
-                );
+            let menu_slot = self.menu_slot_for_internal(&menu_kind, i);
+            let rect = [ox + sx, oy + sy, 16.0, 16.0];
+            let hovered = hovered_internal == Some(i);
+            let mut canceled = false;
+            self.native_client_container_slot_draw_pre(
+                container_id,
+                menu_slot,
+                rect,
+                hovered,
+                batch,
+                &mut canceled,
+            );
+            if !canceled {
+                if i == 504 && self.offhand.is_none() {
+                    batch.sprite(
+                        &self.gui.atlas,
+                        "gui/sprites/container/slot/shield",
+                        ox + sx,
+                        oy + sy,
+                    );
+                }
+                if (500..504).contains(&i) && self.armor[i - 500].is_none() {
+                    let icon = ["helmet", "chestplate", "leggings", "boots"][i - 500];
+                    batch.sprite(
+                        &self.gui.atlas,
+                        &format!("gui/sprites/container/slot/{icon}"),
+                        ox + sx,
+                        oy + sy,
+                    );
+                }
+                let stack = self.slot_view_for_render(container_id, menu_slot, i);
+                self.draw_slot_item(batch, drag.as_ref(), i, &stack, ox + sx, oy + sy);
             }
-            if (500..504).contains(&i) && self.armor[i - 500].is_none() {
-                let icon = ["helmet", "chestplate", "leggings", "boots"][i - 500];
-                batch.sprite(
-                    &self.gui.atlas,
-                    &format!("gui/sprites/container/slot/{icon}"),
-                    ox + sx,
-                    oy + sy,
-                );
-            }
-            let stack = self.slot_view(i);
-            self.draw_slot_item(batch, drag.as_ref(), i, &stack, ox + sx, oy + sy);
+            self.native_client_container_slot_draw_post(
+                container_id,
+                menu_slot,
+                rect,
+                hovered,
+                batch,
+            );
         }
     }
     pub(super) fn draw_inventory(&mut self, batch: &mut HudBatch) {
@@ -467,7 +490,24 @@ impl Game<'_> {
                             ("gui/container/smoker", "container.smoker", "Smoker")
                         }
                     };
-                    part(batch, tex, 0.0, 0.0, 176.0, 166.0, ox, oy);
+                    let menu_kind = match f.kind {
+                        horizon_client::containers::FurnaceKind::Furnace => "minecraft:furnace",
+                        horizon_client::containers::FurnaceKind::BlastFurnace => {
+                            "minecraft:blast_furnace"
+                        }
+                        horizon_client::containers::FurnaceKind::Smoker => "minecraft:smoker",
+                    };
+                    let mut bg_canceled = false;
+                    self.native_client_container_background(
+                        menu_kind,
+                        [ox, oy, 176.0, 166.0],
+                        0,
+                        batch,
+                        &mut bg_canceled,
+                    );
+                    if !bg_canceled {
+                        part(batch, tex, 0.0, 0.0, 176.0, 166.0, ox, oy);
+                    }
                     self.draw_screen_phase(
                         batch,
                         horizon_client::screen_draw::RenderPhase::Background,
@@ -558,12 +598,22 @@ impl Game<'_> {
                     .draw_screen_phase(batch, horizon_client::screen_draw::RenderPhase::Background),
                 None if self.mount_active() => self.draw_mount_background(batch, ox, oy),
                 None => {
-                    let texture = if self.craft_size == 3 {
-                        "gui/container/crafting_table"
+                    let (texture, menu_kind) = if self.craft_size == 3 {
+                        ("gui/container/crafting_table", "minecraft:crafting")
                     } else {
-                        "gui/container/inventory"
+                        ("gui/container/inventory", "inventory")
                     };
-                    part(batch, texture, 0.0, 0.0, 176.0, 166.0, ox, oy);
+                    let mut bg_canceled = false;
+                    self.native_client_container_background(
+                        menu_kind,
+                        [ox, oy, 176.0, 166.0],
+                        0,
+                        batch,
+                        &mut bg_canceled,
+                    );
+                    if !bg_canceled {
+                        part(batch, texture, 0.0, 0.0, 176.0, 166.0, ox, oy);
+                    }
                     self.draw_screen_phase(
                         batch,
                         horizon_client::screen_draw::RenderPhase::Background,

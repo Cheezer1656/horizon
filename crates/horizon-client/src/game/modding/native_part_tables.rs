@@ -64,9 +64,14 @@ impl Game<'_> {
         .map_or(FluidTable::EMPTY, |overlay| {
             FluidTable::new(fluids.len(), overlay)
         });
+        let (visual_state_overrides, visual_pos_overrides) = self
+            .client_visual_overrides
+            .resolve(&self.pack.assets.registry);
         PartTables {
             hidden_fluid_faces,
             fluid_overlay,
+            visual_state_overrides,
+            visual_pos_overrides,
         }
     }
 }

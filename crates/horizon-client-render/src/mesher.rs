@@ -2360,7 +2360,11 @@ impl Mesher<'_> {
         let center = region[1][1].expect("centre chunk");
         let section: &crate::chunk::Section = &center.sections[sy as usize];
         let base_y = center.min_y() + sy * 16;
-        if section.is_uniform(0) {
+        if section.is_uniform(0)
+            && !self
+                .part_tables
+                .has_visual_overrides_for_section(center.x, center.z, base_y, B)
+        {
             if !self.tables.section_geometry.is_empty() {
                 let mut tints = Tints::take_from(
                     &mut scratch.tints,
@@ -2376,7 +2380,10 @@ impl Mesher<'_> {
             }
             return out;
         }
-        if self.hidden_states.is_empty() && section.blocks.bits() == 0 {
+        if self.hidden_states.is_empty()
+            && !self.part_tables.has_visual_overrides()
+            && section.blocks.bits() == 0
+        {
             let id = section.blocks.get(0);
             let state = &self.tables.info[id as usize];
             if !state.block_entity && state.emission == 0 {
@@ -2427,6 +2434,26 @@ impl Mesher<'_> {
         }
         let own = scratch.own.get_or_insert_with(|| Box::new([0; 4096]));
         scratch.padded.fill(region, sy, own);
+        if !self.part_tables.visual_state_overrides.is_empty() {
+            let table = &self.part_tables.visual_state_overrides;
+            for id in &mut scratch.padded.blocks {
+                if let Some(&mapped) = table.get(*id as usize) {
+                    *id = mapped;
+                }
+            }
+        }
+        if !self.part_tables.visual_pos_overrides.is_empty() {
+            let (bx0, bx1) = (center.x * 16 - B, center.x * 16 + 15 + B);
+            let (by0, by1) = (base_y - B, base_y + 15 + B);
+            let (bz0, bz1) = (center.z * 16 - B, center.z * 16 + 15 + B);
+            for (&[x, y, z], &mapped) in &self.part_tables.visual_pos_overrides {
+                if (bx0..=bx1).contains(&x) && (by0..=by1).contains(&y) && (bz0..=bz1).contains(&z)
+                {
+                    let idx = pi(x - center.x * 16, y - base_y, z - center.z * 16);
+                    scratch.padded.blocks[idx] = mapped;
+                }
+            }
+        }
         if !self.hidden_states.is_empty() {
             for id in &mut scratch.padded.blocks {
                 if self.hidden_states[*id as usize] {

@@ -454,7 +454,7 @@ impl Game<'_> {
         let title = menu_title(&p.title);
         if let Some(r) = self.remote.as_mut() {
             r.menu.set(Some((p.container, menu.clone())));
-            r.set_menu_title(Some(title));
+            r.set_menu_title(Some(title.clone()));
         }
         self.craft_size = if menu == "minecraft:crafting" { 3 } else { 2 };
         self.container = None;
@@ -486,6 +486,22 @@ impl Game<'_> {
                 }));
                 return;
             }
+        }
+        let mut replace_with_mod_screen = None;
+        self.native_client_container_open(
+            p.container,
+            &menu,
+            &title,
+            &mut replace_with_mod_screen,
+        );
+        if let Some(mod_id) = replace_with_mod_screen.filter(|id| !id.is_empty()) {
+            self.native_mod_screen = Some(mod_id);
+            self.set_screen(Screen::Mod);
+            if self.screen != Screen::Mod {
+                self.native_mod_screen = None;
+            }
+            self.capture(false);
+            return;
         }
         self.set_screen(Screen::Inventory);
         self.capture(false);

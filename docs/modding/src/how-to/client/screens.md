@@ -77,3 +77,12 @@ capture at its uncompressed size after the hook (4 bytes a pixel, 6 for an HDR c
 the PNGs, and at least 1 MiB: about 500 screenshots at 1920 by 1080, 120 at 3840 by 2160, and never more
 than 4096. A capture that would pass the budget once the hook has run is not written, and the chat line
 reports the failure. The budget is reset when the game restarts. F2 itself is never limited.
+
+## Container customization, gameplay notices, web links and visual overrides
+
+- `ClientHost::screen_title_text()` reads the open menu's styled `Text` title (`Result<Option<Text>, TextFormError>`).
+- `ClientHost::open_url(url)` opens an `http://` or `https://` URL through the client's normal web-link confirmation flow (honoring Web Links and Prompt on Links settings).
+- `ClientHost::push_toast(title, description, duration_ms)` enqueues a client system toast (passing through `toast_add` admission hooks).
+- `Hooks::client_container_open`, `client_container_slot_updated`, `client_replace_slot_item`, `client_container_slot_draw_pre`, `client_container_slot_draw_post`, and `client_container_background` observe and customize container menus, visual-only slot items, slot drawing, panel backgrounds, and custom mod-screen replacements.
+- `Hooks::client_particle`, `client_block_update`, and `client_tab_completion` observe or modify incoming client particles, server-verified block updates, and chat tab-completion suggestions.
+- `ClientHost::{set_block_visual_override, set_block_pos_visual_override, clear_block_visual_overrides, refresh_section_meshes}` install client-only visual block/fluid remappings in the section mesher without modifying world state or collision.

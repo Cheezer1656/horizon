@@ -1,0 +1,35 @@
+[hooks.client_particle]
+version = 1
+summary = "Client incoming LevelParticles interception and cancellation hook."
+
+[hooks.client_block_update]
+version = 1
+summary = "Client server-verified BlockUpdate and SectionBlocksUpdate hook."
+
+[hooks.client_container_open]
+version = 1
+summary = "Client container OpenScreen hook with optional mod-screen replacement."
+
+[hooks.client_container_slot_updated]
+version = 1
+summary = "Client container slot sync hook for ContainerSetSlot, ContainerSetContent, and SetPlayerInventory."
+
+[hooks.client_replace_slot_item]
+version = 1
+summary = "Visual-only container slot item replacement hook for rendering and tooltips."
+
+[hooks.client_container_slot_draw_pre]
+version = 1
+summary = "Cancellable pre-draw hook around individual container slots."
+
+[hooks.client_container_slot_draw_post]
+version = 1
+summary = "Post-draw hook around individual container slots."
+
+[hooks.client_container_background]
+version = 1
+summary = "Cancellable container panel background texture hook."
+
+[hooks.client_tab_completion]
+version = 1
+summary = "Client chat tab-completion suggestion injection and filtering hook."

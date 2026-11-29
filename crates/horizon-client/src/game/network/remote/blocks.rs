@@ -70,7 +70,14 @@ impl Game<'_> {
             p.state = state;
             return;
         }
+        let old = self.world.block(pos[0], pos[1], pos[2]);
         self.set_block(pos, state, false);
+        let new = self.world.block(pos[0], pos[1], pos[2]);
+        self.native_client_block_update(
+            horizon_core::position::BlockPos::new(pos[0], pos[1], pos[2]),
+            old,
+            new,
+        );
     }
     /// BlockStatePredictionHandler.endPredictionsUpTo (ClientboundBlockChangedAckPacket): the
     /// actions up to `sequence` are settled, so the blocks they predicted take the state the

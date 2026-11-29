@@ -1404,6 +1404,10 @@ struct Game<'a> {
     tutorial_toasts: Vec<tutorial::HintToast>,
     /// The `SystemToastId.NARRATOR_TOGGLE` toast, wherever the player is.
     narrator_toast: Option<horizon_client::toasts::SystemToast>,
+    /// Client mod toasts enqueued via `ClientHost::push_toast`.
+    mod_toasts: std::collections::VecDeque<horizon_client::toasts::SystemToast>,
+    /// Client-only visual block/fluid overrides applied during section meshing.
+    client_visual_overrides: native_client_gameplay::ClientVisualOverrides,
     /// The open screen's narration (`Screen`'s narration state and timing).
     narration: horizon_client::screen_narrator::ScreenNarrator,
     /// Where the options screen returns: true = title, false = pause menu.
@@ -4765,6 +4769,7 @@ impl Game<'_> {
         // The ToastManager draws over every screen, the title and the
         // options included: the narrator's toast follows the player there.
         self.draw_narrator_toast(&mut batch);
+        self.draw_mod_toasts(&mut batch);
         // Gui.extractRenderState: the debug overlay comes after the screen
         // and the toasts, so it is over everything, menus included.
         self.draw_debug_overlay(&mut batch, size);
@@ -10931,6 +10936,8 @@ impl<'a> Game<'a> {
             tutorial,
             tutorial_toasts: Vec::new(),
             narrator_toast: None,
+            mod_toasts: std::collections::VecDeque::new(),
+            client_visual_overrides: native_client_gameplay::ClientVisualOverrides::default(),
             narration: Default::default(),
             options_from_title: false,
             dragging: false,

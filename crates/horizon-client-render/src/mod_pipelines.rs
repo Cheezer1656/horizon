@@ -44,6 +44,7 @@ struct PipelineFrame {
 }
 @group(0) @binding(0) var<uniform> horizon_pipeline_view: mat4x4<f32>;
 @group(0) @binding(1) var<uniform> frame: PipelineFrame;
+@group(0) @binding(2) var<uniform> params: array<vec4<f32>, 4>;
 ";
 
 /// What a textured pipeline's file can use as well ([`RenderPipeline::textured`]): its texture,
@@ -408,9 +409,11 @@ pub fn compose_with(text: &str, textured: bool) -> Result<String, String> {
         .iter()
         .filter(|(_, variable)| variable.binding.is_some())
         .count()
-        != if textured { 5 } else { 2 }
+        != if textured { 6 } else { 3 }
     {
-        return Err("it declares a binding; a pipeline reads only `frame` and its input".into());
+        return Err(
+            "it declares a binding; a pipeline reads only `frame`, `params` and its input".into(),
+        );
     }
     shader.push_str(ENTRIES);
     let module = naga::front::wgsl::parse_str(&shader).map_err(|e| e.message().to_owned())?;
@@ -503,6 +506,13 @@ fn pipeline_fragment(input: PipelineInput) -> vec4<f32> {
             .map(|entry| entry.name.as_str())
             .collect();
         assert_eq!(entries, [VERTEX_ENTRY, FRAGMENT_ENTRY]);
+    }
+
+    #[test]
+    fn a_file_can_read_per_call_params_uniforms() {
+        let src = "fn pipeline_fragment(input: PipelineInput) -> vec4<f32> {\n    return vec4<f32>(params[0].rgb, params[3].w);\n}\n";
+        let shader = compose(src).unwrap();
+        assert!(shader.contains("var<uniform> params: array<vec4<f32>, 4>;"));
     }
 
     #[test]

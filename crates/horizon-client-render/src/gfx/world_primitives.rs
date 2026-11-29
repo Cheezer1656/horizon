@@ -8,8 +8,12 @@
 use super::Vertex;
 use glam::Mat4;
 
-/// Initial per-view line and quad limits, shared by CPU submission and GPU setup.
+/// Initial per-view line and quad reservation, shared by CPU submission and GPU setup.
 pub const DEFAULT_CAPACITY: u32 = 4096;
+
+/// Maximum per-view line and quad capacity; buffers grow lazily from [`DEFAULT_CAPACITY`] up to
+/// this limit and reuse high-water-mark storage across frames.
+pub const MAX_CAPACITY: u32 = 65_536;
 
 /// The stages a frame draws primitives at, in frame order (`RenderLevelStage`).
 pub const STAGES: usize = 5;

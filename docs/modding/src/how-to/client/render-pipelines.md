@@ -25,6 +25,7 @@ The game puts this before your file:
 | `input.position` | `vec3<f32>` | This point in blocks, relative to the camera. |
 | `frame.time` | `f32` | Seconds of game time, smooth between ticks, wrapping to 0 every hour. |
 | `frame.viewport` | `vec2<f32>` | The world picture's size in pixels. |
+| `params` | `array<vec4<f32>, 4>` | Per-call 64-byte uniform block passed via `pipeline_quads_with_uniforms` (zeroed for `pipeline_quads`). |
 
 The function reads and returns linear light: 1.0 is paper white, and more is brighter where the frame can hold it. The
 alpha you return is coverage. The game supplies the vertex stage, the bindings and the conversion
@@ -101,7 +102,7 @@ reload answers `Stale`.
 | `RenderPipelineError::Invalid` | The pipeline is optional and its shader file is missing, was refused or was rejected by the GPU. The log has a line `render pipeline <id> from mod <owner> refused: <file>: <reason>`, with the file's line number for a syntax or type error, or `render pipeline <id> from mod <owner> refused by the GPU: <reason>`. |
 | `RenderPipelineError::Stale` | The handle is from before a resource reload. |
 | `PipelineDrawError::NonFinite` | A corner or texture coordinate is not finite, or a camera-relative coordinate overflows `f32`. |
-| `PipelineDrawError::CapacityExceeded` | The view's 4,096 quads, shared with `WorldDrawContext::quads`, are used up. |
+| `PipelineDrawError::CapacityExceeded` | The view's 65,536 quads, shared with `WorldDrawContext::quads` and `WorldDrawContext::text_3d`, are used up. |
 
 A refused batch draws nothing. An `Invalid` pipeline never stops the game from starting; a required
 pipeline that cannot be built does.
@@ -160,8 +161,21 @@ cause and resolves to `Invalid`:
 A pipeline without `.textured(…)` has no `pipeline_texture`: its file is refused with a note
 naming `RenderPipeline::textured`.
 
-A pipeline cannot take values of its own from the mod, sample more than one texture, or replace the
+A pipeline can read up to 16 per-call `f32` uniform values (`params: array<vec4<f32>, 4>`) via
+`WorldDrawContext::pipeline_quads_with_uniforms(pipeline, quads, uniforms)` (ordinary
+`pipeline_quads` supplies zeroed `params`). It cannot sample more than one texture or replace the
 vertex stage.
+
+## 3D billboard text (`WorldDrawContext::text_3d`)
+
+Submit camera-facing styled 3D billboard text with `WorldDrawContext::text_3d(&WorldText)`:
+
+- Supports rich/legacy styled text, multi-line `\n` labels, configurable scale and optional
+  distance-independent sizing (`scale_with_distance`), optional drop shadows, and optional ARGB
+  background plates.
+- Honors `WorldDepth::Tested` and `WorldDepth::ThroughWalls` in the world primitive pass (drawing
+  cleanly over translucent water and blocks without MC-298659 occlusion).
+- Per-view world primitive storage starts at 4,096 quads/lines and grows lazily up to 65,536.
 
 ## 2D GUI render pipelines
 

@@ -388,6 +388,25 @@ impl WorldDrawContext for GameWorldDrawContext<'_, '_> {
         self.game
             .native_world_draw_pipeline_quads(&mut *self.surface, pipeline, quads)
     }
+    fn pipeline_quads_with_uniforms(
+        &mut self,
+        pipeline: RenderPipelineRef,
+        quads: &[PipelineQuad],
+        uniforms: [f32; 16],
+    ) -> Result<(), PipelineDrawError> {
+        self.game.native_world_draw_pipeline_quads_with_uniforms(
+            &mut *self.surface,
+            pipeline,
+            quads,
+            uniforms,
+        )
+    }
+    fn text_3d(&mut self, text: &WorldText) -> Result<(), mod_api::text::TextFormError> {
+        let engine_text = text.text.try_into_engine(&())?;
+        self.game
+            .native_world_draw_text_3d(&mut *self.surface, text, &engine_text);
+        Ok(())
+    }
     fn usage(&self) -> WorldDrawUsage {
         self.game.native_world_draw_usage(&*self.surface)
     }

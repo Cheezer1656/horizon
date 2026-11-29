@@ -64,6 +64,67 @@ impl WorldQuad {
     }
 }
 
+/// Camera-facing styled 3D billboard text drawn in world space.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+#[derive(horizon_mod_api_macros::Wire)]
+pub struct WorldText {
+    /// Anchor position in blocks, before camera subtraction.
+    pub pos: [f64; 3],
+    /// Styled text component to render (supports legacy color codes and rich spans).
+    pub text: crate::Text,
+    /// Font scale multiplier (`1.0` matches vanilla name-tag scale: `0.025` blocks per pixel).
+    pub scale: f32,
+    /// When true, scales linearly with camera distance to maintain constant on-screen size.
+    pub scale_with_distance: bool,
+    /// Occlusion behavior (`Tested` or `ThroughWalls`).
+    pub depth: WorldDepth,
+    /// Whether to draw a drop shadow behind each glyph.
+    pub shadow: bool,
+    /// Optional ARGB background plate behind the text (`0` disables the background).
+    pub background: u32,
+}
+impl WorldText {
+    /// Describe camera-facing 3D billboard text at `pos` with vanilla name-tag scale (`1.0`),
+    /// depth-tested, drop shadow enabled, and no background plate.
+    pub fn new(pos: [f64; 3], text: crate::Text) -> Self {
+        Self {
+            pos,
+            text,
+            scale: 1.0,
+            scale_with_distance: false,
+            depth: WorldDepth::Tested,
+            shadow: true,
+            background: 0,
+        }
+    }
+    /// Set the font scale multiplier (`1.0` = vanilla name-tag scale).
+    pub fn with_scale(mut self, scale: f32) -> Self {
+        self.scale = scale;
+        self
+    }
+    /// Scale linearly with camera distance so on-screen size stays constant.
+    pub fn with_scale_with_distance(mut self, enabled: bool) -> Self {
+        self.scale_with_distance = enabled;
+        self
+    }
+    /// Choose whether the world hides the text (`Tested`) or it draws over everything (`ThroughWalls`).
+    pub fn with_depth(mut self, depth: WorldDepth) -> Self {
+        self.depth = depth;
+        self
+    }
+    /// Enable or disable glyph drop shadows.
+    pub fn with_shadow(mut self, shadow: bool) -> Self {
+        self.shadow = shadow;
+        self
+    }
+    /// Set an ARGB background plate behind the text (`0` disables the background).
+    pub fn with_background(mut self, argb: u32) -> Self {
+        self.background = argb;
+        self
+    }
+}
+
 /// Why a whole geometry batch was refused; nothing from that batch was appended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]

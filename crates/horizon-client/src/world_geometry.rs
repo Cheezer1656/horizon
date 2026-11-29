@@ -1,6 +1,6 @@
 //! Fixed-capacity output for a view's custom geometry; the GPU consumer owns drawing.
 use crate::gfx::mod_pipelines::{self, PipelineRun, PipelineVertex};
-use crate::gfx::world_primitives::{Batch, DEFAULT_CAPACITY as CAPACITY, STAGES};
+use crate::gfx::world_primitives::{Batch, DEFAULT_CAPACITY, MAX_CAPACITY as CAPACITY, STAGES};
 use crate::{gizmos, mesher::Vertex};
 use glam::{DVec3, Mat4, Vec3, Vec4};
 use mod_api::{
@@ -60,10 +60,10 @@ impl Default for WorldGeometry {
             camera: [0.0; 3],
             view: Mat4::IDENTITY,
             white: [0.0; 2],
-            lines: std::array::from_fn(|_| Vec::with_capacity(CAPACITY as usize)),
-            quads: std::array::from_fn(|_| Vec::with_capacity(CAPACITY as usize * 4)),
-            pipeline_quads: Vec::with_capacity(CAPACITY as usize * 4),
-            pipeline_runs: Vec::with_capacity(CAPACITY as usize),
+            lines: std::array::from_fn(|_| Vec::with_capacity(DEFAULT_CAPACITY as usize)),
+            quads: std::array::from_fn(|_| Vec::with_capacity(DEFAULT_CAPACITY as usize * 4)),
+            pipeline_quads: Vec::with_capacity(DEFAULT_CAPACITY as usize * 4),
+            pipeline_runs: Vec::with_capacity(DEFAULT_CAPACITY as usize),
             time: 0.0,
             copies: Vec::with_capacity(INSTANCE_CAPACITY as usize),
             groups: std::collections::HashSet::with_capacity(INSTANCE_CAPACITY as usize),
@@ -278,16 +278,46 @@ impl WorldGeometry {
         }
         Ok(())
     }
-    /// Append an entire batch of quads drawn by the mod pipeline in `slot`, or leave the
-    /// output unchanged. The caller has resolved the handle; quads that follow the last ones
-    /// with the same pipeline and stage join their run.
+    /// Append pre-tessellated textured world quads (4 vertices per quad) atomically,
+    /// e.g. 3D billboard glyph quads. Refuses if the batch would exceed the per-view quad limit.
+    pub fn push_textured_quads(
+        &mut self,
+        depth: WorldDepth,
+        vertices: &[Vertex],
+    ) -> Result<(), DrawError> {
+        let quad_count = vertices.len() / 4;
+        if quad_count == 0 {
+            return Ok(());
+        }
+        if quad_count > (CAPACITY - self.usage().quads) as usize {
+            return Err(DrawError::CapacityExceeded);
+        }
+        self.quads[usize::from(depth == WorldDepth::ThroughWalls)]
+            .extend_from_slice(&vertices[..quad_count * 4]);
+        Ok(())
+    }
+    /// Append an entire batch of quads drawn by the mod pipeline in `slot` with zeroed uniforms.
     pub fn pipeline_quads(
         &mut self,
         slot: u32,
         quads: &[PipelineQuad],
     ) -> Result<(), PipelineDrawError> {
+        self.pipeline_quads_with_uniforms(slot, quads, [0.0; 16])
+    }
+    /// Append an entire batch of quads drawn by the mod pipeline in `slot` with a 64-byte uniform
+    /// block (`params: array<vec4<f32>, 4>`), or leave the output unchanged. Adjacent runs sharing
+    /// the same pipeline, stage, and exact uniform bits coalesce into one draw call.
+    pub fn pipeline_quads_with_uniforms(
+        &mut self,
+        slot: u32,
+        quads: &[PipelineQuad],
+        uniforms: [f32; 16],
+    ) -> Result<(), PipelineDrawError> {
         if quads.len() > (CAPACITY - self.usage().quads) as usize {
             return Err(PipelineDrawError::CapacityExceeded);
+        }
+        if uniforms.iter().any(|v| !v.is_finite()) {
+            return Err(PipelineDrawError::NonFinite);
         }
         self.validate_positions(quads.iter().flat_map(|q| q.corners))
             .map_err(|_| PipelineDrawError::NonFinite)?;
@@ -312,12 +342,20 @@ impl WorldGeometry {
                 }));
         }
         let (stage, count) = (self.stage as u32, quads.len() as u32);
+        let bits = uniforms.map(f32::to_bits);
         match self.pipeline_runs.last_mut() {
-            Some(run) if run.slot == slot && run.stage == stage => run.quads += count,
+            Some(run)
+                if run.slot == slot
+                    && run.stage == stage
+                    && run.uniforms.map(f32::to_bits) == bits =>
+            {
+                run.quads += count
+            }
             _ => self.pipeline_runs.push(PipelineRun {
                 slot,
                 stage,
                 quads: count,
+                uniforms,
             }),
         }
         Ok(())
@@ -578,7 +616,12 @@ mod tests {
         draw.pipeline_quads(4, &[]).unwrap();
 
         let pipelines = draw.batch().pipelines;
-        let run = |slot, stage, quads| PipelineRun { slot, stage, quads };
+        let run = |slot, stage, quads| PipelineRun {
+            slot,
+            stage,
+            quads,
+            uniforms: [0.0; 16],
+        };
         assert_eq!(
             pipelines.runs,
             [run(4, 0, 3), run(1, 0, 1), run(4, 0, 1), run(4, 3, 1)]
@@ -630,8 +673,27 @@ mod tests {
                 draw.pipeline_quads.capacity(),
                 draw.pipeline_runs.capacity()
             ),
-            "a view's pipeline quads never grow the storage reserved at setup"
+            "reset reuses high-water-mark pipeline storage without shrinking"
         );
+
+        // Distinct uniform blocks split runs and non-finite uniforms are refused atomically.
+        let mut u1 = [0.0f32; 16];
+        u1[0] = 1.0;
+        let mut u2 = [0.0f32; 16];
+        u2[0] = 2.0;
+        draw.pipeline_quads_with_uniforms(4, &[quad], u1).unwrap();
+        draw.pipeline_quads_with_uniforms(4, &[quad], u1).unwrap();
+        draw.pipeline_quads_with_uniforms(4, &[quad], u2).unwrap();
+        let mut bad_u = u1;
+        bad_u[7] = f32::NAN;
+        assert_eq!(
+            draw.pipeline_quads_with_uniforms(4, &[quad], bad_u),
+            Err(PipelineDrawError::NonFinite)
+        );
+        let runs = draw.batch().pipelines.runs;
+        assert_eq!(runs.len(), 2);
+        assert_eq!((runs[0].quads, runs[0].uniforms), (2, u1));
+        assert_eq!((runs[1].quads, runs[1].uniforms), (1, u2));
     }
 
     struct NearX;

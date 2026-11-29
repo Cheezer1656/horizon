@@ -528,6 +528,25 @@ pub trait WorldDrawContext {
     ) -> Result<(), PipelineDrawError> {
         unimplemented!("WorldDrawContext::pipeline_quads")
     }
+    /// Submit world quads drawn by the mod pipeline `pipeline` with a 64-byte per-call uniform
+    /// block (`params: array<vec4<f32>, 4>` in WGSL). Non-finite uniforms refuse the whole batch
+    /// with [`PipelineDrawError::NonFinite`]. Ordinary [`pipeline_quads`](Self::pipeline_quads)
+    /// submits `[0.0; 16]`.
+    fn pipeline_quads_with_uniforms(
+        &mut self,
+        pipeline: RenderPipelineRef,
+        quads: &[PipelineQuad],
+        uniforms: [f32; 16],
+    ) -> Result<(), PipelineDrawError> {
+        unimplemented!("WorldDrawContext::pipeline_quads_with_uniforms")
+    }
+    /// Submit camera-facing styled 3D billboard text into the world primitive pass.
+    /// Emits glyph quads (and optional shadow and background plate) honoring `text.depth`
+    /// (`Tested` or `ThroughWalls`, avoiding translucent-water occlusion). Counts against
+    /// the view's quad capacity; refuses text deeper than 512 component nodes (`TextFormError`).
+    fn text_3d(&mut self, text: &WorldText) -> Result<(), TextFormError> {
+        unimplemented!("WorldDrawContext::text_3d")
+    }
     /// Queued counts and fixed capacities, shared by both depth modes and all listeners.
     /// Capacity is allocated during setup, never grown during submission.
     fn usage(&self) -> WorldDrawUsage {

@@ -830,6 +830,9 @@ impl Game<'_> {
         // visibility (set by player_model_visibility) hides body parts, and
         // translucent_body marks the body OIT for the ghostly look. Only first
         // person and dead players skip it.
+        let own_id = u32::try_from(self.own_entity_id()).unwrap_or(0);
+        let render_style = self.resolve_entity_render_style(own_id, "minecraft:player");
+        let own_armor = self.player_armor_layers_masked(render_style.hide_armor_mask);
         if body || self.spectator() {
             horizon_client::mobs::render::render_with_hidden(
                 m,
@@ -839,7 +842,7 @@ impl Game<'_> {
                 packed,
                 self.res.mob_data(),
                 &Default::default(),
-                &self.player_armor_layers(),
+                &own_armor,
                 hidden,
                 (listened || layers.is_some()).then_some(&mut parts),
                 out,
@@ -853,7 +856,7 @@ impl Game<'_> {
                 packed,
                 self.res.mob_data(),
                 &Default::default(),
-                &self.player_armor_layers(),
+                &own_armor,
                 (listened || layers.is_some()).then_some(&mut parts),
                 out,
             );
@@ -862,7 +865,7 @@ impl Game<'_> {
         if horizon_client::mobs::render::layers_shown(m) {
             let chest = self.armor[1].as_ref().map(|s| &*s.item);
             // CapeLayer: no cape on an invisible player (`isInvisible`, whoever looks).
-            if !self.own_invisible() {
+            if !self.own_invisible() && !render_style.hide_cape {
                 self.player_cape_geometry(m, chest, camera, alpha as f32, packed, out);
             }
             self.player_ears_geometry(
@@ -881,7 +884,9 @@ impl Game<'_> {
             self.stuck_in_body_geometry(m, self.own_entity_id(), camera, alpha as f32, packed, out);
             self.held_item_geometry(m, camera, alpha, packed, true, None, out);
             // CustomHeadLayer: a pumpkin, skull or other head item.
-            self.head_item_geometry(m, camera, alpha, packed, true, out);
+            if !render_style.hide_head {
+                self.head_item_geometry(m, camera, alpha, packed, true, out);
+            }
             // Mods' layers (`register_entity_layers`), over vanilla's.
             self.mod_layer_geometry(
                 m,
@@ -896,14 +901,14 @@ impl Game<'_> {
         }
         // The post hooks, whether or not the layers drew (a spectator draws none).
         self.mod_render_post(m, Some(who), parts, alpha as f32, camera, packed, out);
+        super::native_hooks::apply_entity_render_style(&mut out[start..], render_style);
         // LivingEntity.isCurrentlyGlowing: the Glowing effect.
         let vanilla = self
             .potions
             .effects
             .get("glowing")
             .map(|_| super::glowing::team_color(self.own_team()));
-        let id = u32::try_from(self.own_entity_id()).unwrap_or(0);
-        if let Some(color) = self.entity_outline(id, "minecraft:player", vanilla) {
+        if let Some(color) = self.entity_outline(own_id, "minecraft:player", vanilla) {
             // LivingEntityRenderer.getRenderType: an invisible glowing body
             // still draws its outline.
             if !body {

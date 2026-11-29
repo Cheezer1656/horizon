@@ -90,6 +90,29 @@ impl RemoteTextDisplay {
             vehicle: None,
         }
     }
+    /// Read-only snapshot of this client display's content for `EntityRef::client_display`.
+    pub(super) fn client_display_snapshot(
+        &self,
+        registry: &horizon_world::registry::BlockRegistry,
+        convert_item: impl Fn(&ItemStack) -> Option<mod_api::ItemStack>,
+    ) -> mod_api::ClientDisplayData {
+        match self.shows {
+            Shows::Text => {
+                let text = horizon_client_lib::api_text::to_api(&self.data.text)
+                    .unwrap_or_else(|_| mod_api::Text::literal(self.data.text.plain()));
+                mod_api::ClientDisplayData::Text(text)
+            }
+            Shows::Item => {
+                mod_api::ClientDisplayData::Item(self.item.as_ref().and_then(convert_item))
+            }
+            Shows::Block => mod_api::ClientDisplayData::Block(
+                self.block
+                    .and_then(|state| registry.state(state))
+                    .map(|state| state.name.to_string()),
+            ),
+        }
+    }
+
     /// `Camera.alignWithEntity`'s view of a display, a server cutscene's
     /// usual camera: its interpolated position and rotation (`Display`'s
     /// `InterpolationHandler` moves both), with `EntityType.*_DISPLAY`'s

@@ -1,6 +1,6 @@
 //! Read-only client session and local-player status.
 
-use crate::{BlockPos, GameMode, Identifier, Text};
+use crate::{BlockPos, GameMode, Identifier, ItemStack, Text};
 
 /// The connected server, not the reconnect target of an earlier session.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -419,4 +419,54 @@ pub enum ClientTitleKind {
         /// Whether to reset fade-in, stay and fade-out times to vanilla defaults (10, 70, 20).
         reset_times: bool,
     },
+}
+
+/// Read-only synced state flags on a client entity, read with `EntityRef::client_flags`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+#[derive(horizon_mod_api_macros::Wire)]
+pub struct ClientEntityFlags {
+    /// Whether the entity's synced `INVISIBLE` shared flag (bit 5) is set.
+    pub invisible: bool,
+    /// Whether the entity's synced `GLOWING` shared flag (bit 6) is set.
+    pub glowing: bool,
+    /// Whether the entity's custom name is always visible (`DATA_CUSTOM_NAME_VISIBLE`).
+    pub custom_name_visible: bool,
+    /// Whether a living entity is currently a baby (`AgeableMob` / `Zombie` / `ArmorStand` small).
+    pub is_baby: bool,
+    /// Client-side age / tick count of the entity when tracked, else 0.
+    pub tick_count: i32,
+}
+
+impl ClientEntityFlags {
+    /// Client entity flags from their parts.
+    pub fn new(
+        invisible: bool,
+        glowing: bool,
+        custom_name_visible: bool,
+        is_baby: bool,
+        tick_count: i32,
+    ) -> Self {
+        Self {
+            invisible,
+            glowing,
+            custom_name_visible,
+            is_baby,
+            tick_count,
+        }
+    }
+}
+
+/// Content shown by a client-tracked display entity (`text_display`, `item_display` or
+/// `block_display`), read with `EntityRef::client_display`.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+#[derive(horizon_mod_api_macros::Wire)]
+pub enum ClientDisplayData {
+    /// `minecraft:text_display`: the formatted display text component.
+    Text(Text),
+    /// `minecraft:item_display`: the displayed item stack, if any.
+    Item(Option<ItemStack>),
+    /// `minecraft:block_display`: the displayed block id (e.g. `"minecraft:stone"`), if any.
+    Block(Option<String>),
 }

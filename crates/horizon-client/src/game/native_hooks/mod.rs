@@ -98,7 +98,8 @@ pub(crate) use mod_api::{
     ItemFished, LootDrops, PanelEvent, PortalShape, ScreenView,
 };
 use mod_api::{
-    CameraType, Despawn, Identifier, MobRef, PermissionLevel, RailShape, SoundPlay, SoundRef,
+    CameraType, Despawn, EquipmentSlot, Identifier, MobRef, PermissionLevel, RailShape, SoundPlay,
+    SoundRef,
 };
 use std::{
     collections::HashMap,
@@ -123,6 +124,9 @@ use {
 include!(concat!(env!("OUT_DIR"), "/native_hook_modules.rs"));
 pub(in crate::game) use add_attribute_tooltips::HookedAttributeTooltips;
 pub(in crate::game) use bounce_restitution::install_block_contact_hooks;
+pub(in crate::game) use entity_render_style::{
+    ResolvedEntityRenderStyle, apply_entity_render_style,
+};
 pub(in crate::game) use fishing_medium::NativeFishingMedium;
 pub(in crate::game) use living_change_target::NativeHookHost;
 include!("shared.rs");

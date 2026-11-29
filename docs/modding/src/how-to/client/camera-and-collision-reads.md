@@ -174,6 +174,14 @@ These read the local player as the client sees it. They take no mod-controlled n
   world. `Hooks::client_action_bar_received` intercepts both `SetActionBarText` and overlay
   `SystemChat` packets (editable/cancellable), and `Hooks::client_title_received` intercepts
   `SetTitleText`, `SetSubtitleText`, `SetTitlesAnimation` and `ClearTitles`.
+- On client entity handles (`EntityRef`), `display_name` and `custom_name_text` read full styled
+  `Text`; `client_equipment`, `client_health`, `client_flags`, `client_item_stack`,
+  `client_display` and `client_passengers` inspect remote mobs, players, armor stands, dropped
+  items, item frames and displays without altering server-only contracts. On `LevelRef`,
+  `client_block_entities`, `client_loaded_chunks` and `client_map_data` read loaded client block
+  entities, chunks and received filled maps. `entity_outline` also applies to armor stands, and
+  `Hooks::{client_entity_added, client_entity_removed, client_entity_metadata_updated,
+  client_entity_equipment_changed, entity_render_style}` track lifecycle and visual overrides.
 - `ClientHost::local_item_use()` is the item in use: `ItemUse { hand, ticks_used, ticks_remaining }`
   (`isUsingItem`, `getUsedItemHand`, `getTicksUsingItem`, `getUseItemRemainingTicks`).
   `ticks_used + ticks_remaining` is the use duration. It is `None` when no item is in use or no world

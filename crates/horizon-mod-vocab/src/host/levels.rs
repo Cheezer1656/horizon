@@ -173,6 +173,28 @@ pub trait LevelsBackend {
     /// login, for a stale or foreign dimension, or an unloaded selected column. Never loads chunks.
     #[access(WorldOnly)]
     fn level_client_biome(&self, level: LevelRef, pos: [i32; 3]) -> Option<String>;
+    /// Side: client.
+    /// Loaded block entities in `[min, max)` (maxima exclusive, at most 64 chunks) of the
+    /// client's current level, sorted by position. None outside a client world, for a stale
+    /// or foreign level, an empty/out-of-height box, or more than 64 chunks.
+    #[access(WorldOnly)]
+    fn level_client_block_entities(
+        &self,
+        level: LevelRef,
+        min: [i32; 3],
+        max: [i32; 3],
+    ) -> Option<Vec<BlockEntityAt>>;
+    /// Side: client.
+    /// Every loaded `[chunk_x, chunk_z]` in the client's current level, sorted by `x` then `z`.
+    /// None outside a client world or for a stale/foreign level.
+    #[access(WorldOnly)]
+    fn level_client_loaded_chunks(&self, level: LevelRef) -> Option<Vec<[i32; 2]>>;
+    /// Side: client.
+    /// A client-received filled map (`ClientboundMapItemDataPacket`) by map id: 128 x 128
+    /// row-major colour bytes, scale and locked metadata. Never reads disk or installs a map.
+    /// None outside a client world, for a stale/foreign level or an unknown map id.
+    #[access(WorldOnly)]
+    fn level_client_map_data(&self, level: LevelRef, id: i32) -> Option<MapState>;
     /// Side: both.
     /// A biome's natural spawners by category (`MobSpawnSettings.getMobs`), from the level's
     /// biome table, data packs and biome modifiers included, categories sorted by name. None for a

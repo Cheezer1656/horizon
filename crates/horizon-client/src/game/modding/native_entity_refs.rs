@@ -95,7 +95,7 @@ impl Game<'_> {
     }
 
     /// The tracked display's position at the current interpolation tick.
-    fn native_client_display_position(&self, entity: EntityRef) -> Option<[f64; 3]> {
+    pub(super) fn native_client_display_position(&self, entity: EntityRef) -> Option<[f64; 3]> {
         let id = i32::try_from(entity.id()).ok()?;
         let display = self.text_displays.get(&id)?;
         self.native_client_tracked(entity)?;
